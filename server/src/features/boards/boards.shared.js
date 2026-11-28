@@ -7,7 +7,7 @@ export const MAX_TITLE_LENGTH = 100
 
 export const BOARD_CHILD_COLLECTIONS = ['boardMembers', 'boardInvitations', 'lists', 'cards', 'labels', 'comments']
 
-function requireObject(body, allowed) {
+export function requireObject(body, allowed) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Send a JSON object.')
   }

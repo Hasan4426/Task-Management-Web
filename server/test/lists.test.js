@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { after, before, test } from 'node:test'
+import { ObjectId } from 'mongodb'
+import request from 'supertest'
+import { createApp } from '../src/app.js'
+import { loadConfig } from '../src/config.js'
+import { connectDatabase } from '../src/database.js'
+import { registerRoutes } from '../src/routes.js'
+import { MAX_LISTS_PER_BOARD } from '../src/features/lists/lists.shared.js'
+
+const dbName = 'lists_test_' + randomBytes(12).toString('hex')
+const config = loadConfig({
+  NODE_ENV: 'test',
+  MONGODB_URI: process.env.TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017',
+  MONGODB_DB: dbName,
+  SESSION_SECRET: randomBytes(32).toString('hex'),
+  ALLOWED_ORIGINS: 'http://localhost:5173',
+})
+let database
+let app
+
+before(async () => {
+  database = await connectDatabase(config)
+  app = createApp({ config, database, logger: { error() {} }, registerRoutes })
+})
+
+after(async () => {
+  if (!database) return
+  try {
+    assert.match(database.db.databaseName, /^lists_test_[a-f0-9]{24}$/)
+    await database.db.dropDatabase()
+  } finally {
+    await database.client.close()
+  }
+})
+
+async function newUser(name = 'Test User') {
+  const email = randomBytes(8).toString('hex') + '@example.test'
+  const registrationApp = createApp({ config, database, logger: { error() {} } })
+  const response = await request(registrationApp).post('/api/auth/register')
+    .set('X-Requested-With', 'XMLHttpRequest')
+    .send({ name, email, password: 'a long enough test password' })
+    .expect(201)
+  const cookie = response.headers['set-cookie'].find((c) => c.startsWith('sid=')).split(';')[0]
+  const call = (method, path) => {
+    const r = request(app)[method](path).set('Cookie', cookie)
+    return method === 'get' ? r : r.set('X-Requested-With', 'XMLHttpRequest')
+  }
+  return {
+    user: response.body.user,
+    email,
+    get: (path) => call('get', path),
+    post: (path, body) => (body === undefined ? call('post', path) : call('post', path).send(body)),
+    patch: (path, body) => call('patch', path).send(body),
+    delete: (path) => call('delete', path),
+  }
+}
+
+function errorCode(response, status, code) {
+  assert.equal(response.status, status, JSON.stringify(response.body))
+  assert.equal(response.body.error.code, code)
+}
+
+async function newBoard(owner, title = 'Team board') {
+  return (await owner.post('/api/boards', { title }).expect(201)).body.board
+}
+
+async function newList(user, board, title) {
+  return (await user.post(`/api/boards/${board.id}/lists`, { title }).expect(201)).body.list
+}
+
+// Cards belong to another feature; tests insert the minimum shape this feature relies on.
+const cardsCollection = () => database.db.collection('cards')
+async function insertCards(board, list, count) {
+  const docs = Array.from({ length: count }, () => ({
+    _id: new ObjectId(), boardId: new ObjectId(board.id), listId: new ObjectId(list.id),
+  }))
+  await cardsCollection().insertMany(docs)
+  return docs.map((doc) => doc._id)
+}
+const cardListIds = async (ids) => (await cardsCollection().find({ _id: { $in: ids } }).toArray())
+  .map((card) => card.listId.toHexString())
+
+test('requires sign-in', async () => {
+  const id = new ObjectId().toHexString()
+  errorCode(await request(app).get(`/api/boards/${id}/lists`), 401, 'UNAUTHENTICATED')
+})
+
+test('creates lists at the end of the board and retrieves them in order', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const other = await newBoard(owner, 'Other board')
+
+  const first = await owner.post(`/api/boards/${board.id}/lists`, { title: '  To Do  ' }).expect(201)
+  assert.equal(first.body.list.title, 'To Do')
+  assert.equal(first.body.list.boardId, board.id)
+  assert.equal(first.body.list.position, 0)
+  await newList(owner, board, 'Doing')
+  await newList(owner, board, 'Done')
+  await newList(owner, other, 'Elsewhere')
+
+  const listed = await owner.get(`/api/boards/${board.id}/lists`).expect(200)
+  assert.deepEqual(listed.body.lists.map((l) => [l.title, l.position]), [['To Do', 0], ['Doing', 1], ['Done', 2]])
+  assert.deepEqual((await owner.get(`/api/boards/${other.id}/lists`).expect(200)).body.lists.map((l) => l.title), ['Elsewhere'])
+})
+
+test('a new board has no lists', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  assert.deepEqual((await owner.get(`/api/boards/${board.id}/lists`).expect(200)).body.lists, [])
+})
+
+test('validates list input', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const path = `/api/boards/${board.id}/lists`
+  const list = await newList(owner, board, 'Valid')
+
+  for (const body of [{}, { title: '' }, { title: '   ' }, { title: 42 }, { title: 'x'.repeat(101) }]) {
+    const response = await owner.post(path, body)
+    errorCode(response, 400, 'VALIDATION_ERROR')
+    assert.ok(response.body.error.fields.title)
+    errorCode(await owner.patch(`${path}/${list.id}`, body), 400, 'VALIDATION_ERROR')
+  }
+  errorCode(await owner.post(path, { title: 'ok', position: 5 }), 400, 'VALIDATION_ERROR')
+  errorCode(await owner.patch(`${path}/${list.id}`, { title: 'ok', boardId: board.id }), 400, 'VALIDATION_ERROR')
+  assert.equal((await owner.post(path, { title: 'x'.repeat(100) })).status, 201)
+})
+
+test('a board holds a limited number of lists', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const now = new Date()
+  await database.lists.insertMany(Array.from({ length: MAX_LISTS_PER_BOARD }, (_, position) => ({
+    _id: new ObjectId(), boardId: new ObjectId(board.id), title: `L${position}`, position, createdAt: now, updatedAt: now,
+  })))
+  errorCode(await owner.post(`/api/boards/${board.id}/lists`, { title: 'One too many' }), 409, 'LIST_LIMIT_REACHED')
+})
+
+test('outsiders cannot see or change lists; members can', async () => {
+  const owner = await newUser('Owner')
+  const member = await newUser('Member')
+  const outsider = await newUser('Outsider')
+  const board = await newBoard(owner)
+  const list = await newList(owner, board, 'Private')
+  const spare = await newList(owner, board, 'Spare')
+  const path = `/api/boards/${board.id}/lists`
+
+  errorCode(await outsider.get(path), 404, 'BOARD_NOT_FOUND')
+  errorCode(await outsider.post(path, { title: 'Hacked' }), 404, 'BOARD_NOT_FOUND')
+  errorCode(await outsider.patch(`${path}/${list.id}`, { title: 'Hacked' }), 404, 'BOARD_NOT_FOUND')
+  errorCode(await outsider.delete(`${path}/${list.id}?moveCardsTo=${spare.id}`), 404, 'BOARD_NOT_FOUND')
+  errorCode(await outsider.get('/api/boards/not-an-id/lists'), 404, 'BOARD_NOT_FOUND')
+
+  const { body: { invitation } } = await owner.post(`/api/boards/${board.id}/invitations`, { email: member.email }).expect(201)
+  await member.post(`/api/invitations/${invitation.id}/accept`).expect(200)
+  const created = await member.post(path, { title: 'From member' }).expect(201)
+  await member.patch(`${path}/${created.body.list.id}`, { title: 'Renamed by member' }).expect(200)
+  await member.delete(`${path}/${created.body.list.id}`).expect(204)
+  assert.deepEqual((await outsider.get(`/api/boards`).expect(200)).body.boards, [])
+})
+
+test('updates a list title and nothing else', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const list = await newList(owner, board, 'Old')
+  await newList(owner, board, 'Second')
+  const path = `/api/boards/${board.id}/lists/${list.id}`
+
+  const renamed = await owner.patch(path, { title: '  New title ' }).expect(200)
+  assert.equal(renamed.body.list.title, 'New title')
+  assert.equal(renamed.body.list.id, list.id)
+  assert.equal(renamed.body.list.position, list.position)
+  assert.ok(renamed.body.list.updatedAt >= list.updatedAt)
+  assert.deepEqual((await owner.get(`/api/boards/${board.id}/lists`).expect(200)).body.lists.map((l) => l.title), ['New title', 'Second'])
+})
+
+test('list ids are scoped to their board', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const elsewhere = await newBoard(owner, 'Elsewhere')
+  const foreign = await newList(owner, elsewhere, 'Foreign')
+  const own = await newList(owner, board, 'Own')
+  const path = `/api/boards/${board.id}/lists`
+  const missing = new ObjectId().toHexString()
+
+  errorCode(await owner.patch(`${path}/${foreign.id}`, { title: 'x' }), 404, 'LIST_NOT_FOUND')
+  errorCode(await owner.patch(`${path}/${missing}`, { title: 'x' }), 404, 'LIST_NOT_FOUND')
+  errorCode(await owner.patch(`${path}/not-an-id`, { title: 'x' }), 404, 'LIST_NOT_FOUND')
+  errorCode(await owner.delete(`${path}/${foreign.id}?moveCardsTo=${own.id}`), 404, 'LIST_NOT_FOUND')
+  errorCode(await owner.delete(`${path}/${missing}`), 404, 'LIST_NOT_FOUND')
+  assert.deepEqual((await owner.get(`/api/boards/${elsewhere.id}/lists`).expect(200)).body.lists.map((l) => l.title), ['Foreign'])
+})
+
+test('deleting a list moves its cards to the chosen list instead of deleting them', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const elsewhere = await newBoard(owner, 'Elsewhere')
+  const todo = await newList(owner, board, 'To Do')
+  const progress = await newList(owner, board, 'In Progress')
+  const done = await newList(owner, board, 'Done')
+  const foreign = await newList(owner, elsewhere, 'Foreign')
+
+  const moving = await insertCards(board, progress, 2)
+  const staying = await insertCards(board, done, 1)
+  const foreignCards = await insertCards(elsewhere, foreign, 1)
+
+  await owner.delete(`/api/boards/${board.id}/lists/${progress.id}?moveCardsTo=${todo.id}`).expect(204)
+
+  assert.deepEqual(await cardListIds(moving), [todo.id, todo.id])
+  assert.deepEqual(await cardListIds(staying), [done.id])
+  assert.deepEqual(await cardListIds(foreignCards), [foreign.id])
+  assert.equal(await cardsCollection().countDocuments({ boardId: new ObjectId(board.id) }), 3)
+  assert.deepEqual((await owner.get(`/api/boards/${board.id}/lists`).expect(200)).body.lists.map((l) => l.title), ['To Do', 'Done'])
+})
+
+test('an empty list can be deleted without choosing a target', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const list = await newList(owner, board, 'Empty')
+  await owner.delete(`/api/boards/${board.id}/lists/${list.id}`).expect(204)
+  assert.deepEqual((await owner.get(`/api/boards/${board.id}/lists`).expect(200)).body.lists, [])
+  errorCode(await owner.delete(`/api/boards/${board.id}/lists/${list.id}`), 404, 'LIST_NOT_FOUND')
+})
+
+test('a list with cards is not deleted unless the cards have somewhere to go', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const elsewhere = await newBoard(owner, 'Elsewhere')
+  const list = await newList(owner, board, 'Busy')
+  const foreign = await newList(owner, elsewhere, 'Foreign')
+  const cards = await insertCards(board, list, 1)
+  const path = `/api/boards/${board.id}/lists/${list.id}`
+
+  errorCode(await owner.delete(path), 409, 'LIST_NOT_EMPTY')
+  for (const target of [list.id, foreign.id, new ObjectId().toHexString(), 'nope']) {
+    const response = await owner.delete(`${path}?moveCardsTo=${target}`)
+    errorCode(response, 400, 'VALIDATION_ERROR')
+    assert.ok(response.body.error.fields.moveCardsTo)
+  }
+  errorCode(await owner.delete(`${path}?moveCardsTo=${foreign.id}&moveCardsTo=${list.id}`), 400, 'VALIDATION_ERROR')
+
+  assert.deepEqual(await cardListIds(cards), [list.id])
+  assert.deepEqual((await owner.get(`/api/boards/${board.id}/lists`).expect(200)).body.lists.map((l) => l.title), ['Busy'])
+})
+
+test('deleting a board deletes its lists', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  await newList(owner, board, 'A')
+  await owner.delete(`/api/boards/${board.id}`).expect(204)
+  assert.equal(await database.lists.countDocuments({ boardId: new ObjectId(board.id) }), 0)
+})

@@ -5,7 +5,7 @@ import { navigate } from '../../router.js'
 import { backgroundColor } from './backgrounds.js'
 import { deleteBoard, getBoard, removeMember, updateBoard } from './boardsApi.js'
 import ShareDialog from './ShareDialog.jsx'
-
+import BoardLists from '../lists/BoardLists.jsx'
 export default function BoardPage({ boardId }) {
   const { user } = useAuth()
   const [state, setState] = useState({ status: 'loading', board: null, members: [], error: '' })
@@ -115,9 +115,7 @@ export default function BoardPage({ boardId }) {
     </div>
 
     <div className="board-canvas">
-      <div className="list-placeholder">
-        <p>Lists and cards will appear here.</p>
-      </div>
+      <BoardLists boardId={board.id} />
     </div>
 
     {sharing && <ShareDialog
