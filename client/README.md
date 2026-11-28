@@ -1,7 +1,7 @@
 # Frontend
 
-React authentication UI using the existing Express/MongoDB backend. The interface
-uses browser-default HTML controls, without CSS or a styling library.
+React frontend for authentication, account profiles, boards and invitations using
+the Express and MongoDB backend.
 
 ## Run locally
 
@@ -36,9 +36,9 @@ the backend's real MongoDB integration tests or browser integration checks.
 - Login and registration use the real `/api/auth` endpoints and display server errors.
 - `/me` restores the user, with explicit loading and retry states. Only a 401 clears
   the session; connection/server failures do not claim the user logged out.
-- Successful authentication displays a protected account screen with name and email.
-  Replace that landing screen with the board dashboard when it exists.
-- The account screen saves display-name changes through `PATCH /api/auth/me`.
+- Successful authentication opens the board dashboard. It lists your boards and pending
+  invitations. Open the Account menu in the header to access your profile.
+- The account menu saves display-name changes through `PATCH /api/auth/me`.
   Email is read-only. Refreshing the page restores the saved name through `GET /api/auth/me`.
 - Logout handles the empty 204 response. Failed logout preserves the account and offers
   retry. Success unmounts the private screen and clears user state.
@@ -59,18 +59,19 @@ inside the authenticated subtree, or clear future external caches on sign-out.
 The app rechecks the session on browser page restoration. Login and registration
 requests are never automatically retried.
 
-Password recovery, social login, boards and other features are not
-implemented by this API and are not presented as working UI flows.
+Password recovery and social login are outside this version’s scope.
 
 ## Manual integration checks
 
 With the real backend running, register and log out, then log in again. Save a new
-display name and refresh to confirm that the session restores with the saved name.
+display name in the Account menu. Refresh and reopen the menu to verify the saved name.
 Try a duplicate email and incorrect password, then exhaust the login limit.
 Stop the backend to check retry behavior. Verify logout followed by Back/refresh
 does not reveal the account. Confirm browser storage contains no passwords or tokens.
+Create a board, invite a different registered account and verify that accepting the
+invitation grants access to the board.
 
-## Implementation verification
+## Initial authentication verification
 
 Verified with Node.js 26.13.1: all 10 frontend tests and the production build passed.
 The 14 existing backend integration tests passed against an isolated MongoDB 8.2.6.

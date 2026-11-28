@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../App.jsx'
 import { AuthProvider } from './AuthContext.jsx'
@@ -15,7 +15,11 @@ const failure = (status, code, message, fields) => response(status, { error: { c
 
 function setup(initial = failure(401, 'UNAUTHENTICATED', 'Sign in to continue.')) {
   const fetch = vi.fn().mockResolvedValueOnce(initial)
-  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('fetch', vi.fn((url, options) => {
+    if (options.method === 'GET' && url.endsWith('/api/boards')) return Promise.resolve(response(200, { boards: [], page: 1, limit: 50, hasMore: false }))
+    if (options.method === 'GET' && url.endsWith('/api/invitations')) return Promise.resolve(response(200, { invitations: [] }))
+    return fetch(url, options)
+  }))
   render(<AuthProvider><App /></AuthProvider>)
   return { fetch, browser: userEvent.setup() }
 }
@@ -24,18 +28,24 @@ async function fill(browser) {
   await browser.type(screen.getByLabelText('Password'), password)
 }
 
+async function openAccount(browser) {
+  await browser.click(await screen.findByRole('button', { name: 'Account' }))
+  return within(screen.getByRole('dialog', { name: 'Account' }))
+}
+
 describe('authentication UI and API contract', () => {
   it('restores an existing session using credentials', async () => {
     const { fetch } = setup(response(200, { user }))
     expect(screen.getByRole('status')).toHaveTextContent('Checking your session')
-    expect(await screen.findByRole('heading', { name: 'Welcome, Test User' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Your boards' })).toBeVisible()
     expect(fetch.mock.calls[0][0]).toBe('http://localhost:3000/api/auth/me')
     expect(fetch.mock.calls[0][1].credentials).toBe('include')
   })
 
   it('saves only the display name, using the returned profile to update the account', async () => {
     const { fetch, browser } = setup(response(200, { user }))
-    const name = await screen.findByRole('textbox', { name: 'Display name' })
+    const account = await openAccount(browser)
+    const name = await account.findByRole('textbox', { name: 'Display name' })
     expect(name).toHaveValue(user.name)
     expect(screen.getByText(user.email)).toBeVisible()
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
@@ -56,38 +66,69 @@ describe('authentication UI and API contract', () => {
     expect(JSON.parse(options.body)).toEqual({ name: '  Updated User  ' })
 
     await act(async () => finish(response(200, { user: { ...user, name: 'Updated User' } })))
-    expect(await screen.findByRole('heading', { name: 'Welcome, Updated User' })).toBeVisible()
+    expect(await account.findByText('Updated User', { selector: 'strong' })).toBeVisible()
     expect(name).toHaveValue('Updated User')
-    expect(screen.getByRole('status')).toHaveTextContent('Display name saved.')
+    expect(account.getByRole('status')).toHaveTextContent('Display name saved.')
+  })
+
+  it('updates the signed-in member name on an already-open board', async () => {
+    const board = { id: '0123456789abcdef01234567', title: 'Team board', role: 'member', background: 'blue' }
+    const member = { id: user.id, name: user.name, email: user.email, role: 'member' }
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '#/b/' + board.id)
+    try {
+      const { fetch, browser } = setup(response(200, { user }))
+      fetch.mockResolvedValueOnce(response(200, { board, members: [member] }))
+      const memberStack = within(await screen.findByRole('list', { name: 'Board members' }))
+      expect(memberStack.getByTitle(user.name)).toBeInTheDocument()
+
+      const account = await openAccount(browser)
+      const name = account.getByRole('textbox', { name: 'Display name' })
+      const updated = { ...user, name: 'Renamed Member' }
+      await browser.clear(name)
+      await browser.type(name, updated.name)
+      fetch.mockResolvedValueOnce(response(200, { user: updated }))
+      await browser.click(account.getByRole('button', { name: 'Save name' }))
+      expect(await memberStack.findByTitle(updated.name)).toBeInTheDocument()
+
+      await browser.click(screen.getByRole('button', { name: 'Share', exact: true }))
+      const share = within(screen.getByRole('dialog', { name: 'Share board' }))
+      expect(share.getByText(updated.name + ' (you)')).toBeVisible()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
   })
 
   it('preserves the draft and associates a server validation error with the display-name field', async () => {
     const { fetch, browser } = setup(response(200, { user }))
-    const name = await screen.findByRole('textbox', { name: 'Display name' })
+    const account = await openAccount(browser)
+    const name = await account.findByRole('textbox', { name: 'Display name' })
     await browser.clear(name)
     await browser.type(name, '   ')
     const message = 'Enter a name of 1 to 80 characters.'
     fetch.mockResolvedValueOnce(failure(400, 'VALIDATION_ERROR', 'Check the submitted fields.', { name: message }))
     await browser.keyboard('{Enter}')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(await account.findByRole('alert')).toHaveTextContent(message)
     expect(name).toHaveAccessibleDescription(message)
     expect(name).toHaveValue('   ')
-    expect(screen.getByRole('heading', { name: 'Welcome, Test User' })).toBeVisible()
+    expect(account.getByText(user.name, { selector: 'strong' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save name' })).toBeEnabled()
   })
 
   it('returns to login when a profile save finds an expired session', async () => {
     const { fetch, browser } = setup(response(200, { user }))
+    const account = await openAccount(browser)
     fetch.mockResolvedValueOnce(failure(401, 'UNAUTHENTICATED', 'Sign in to continue.'))
-    await browser.click(await screen.findByRole('button', { name: 'Save name' }))
+    await browser.click(account.getByRole('button', { name: 'Save name' }))
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeVisible()
     expect(screen.queryByRole('textbox', { name: 'Display name' })).not.toBeInTheDocument()
   })
 
   it('waits for a pending name save before restoring a page session', async () => {
     const { fetch, browser } = setup(response(200, { user }))
-    const name = await screen.findByRole('textbox', { name: 'Display name' })
+    const account = await openAccount(browser)
+    const name = await account.findByRole('textbox', { name: 'Display name' })
     const updated = { ...user, name: 'Restored User' }
     await browser.clear(name)
     await browser.type(name, updated.name)
@@ -101,7 +142,8 @@ describe('authentication UI and API contract', () => {
 
     fetch.mockResolvedValueOnce(response(200, { user: updated }))
     await act(async () => finish(response(200, { user: updated })))
-    expect(await screen.findByRole('heading', { name: 'Welcome, Restored User' })).toBeVisible()
+    const restoredAccount = await openAccount(browser)
+    expect(restoredAccount.getByText(updated.name, { selector: 'strong' })).toBeVisible()
     expect(fetch).toHaveBeenCalledTimes(3)
     expect(fetch.mock.calls[2][1].method).toBe('GET')
   })
@@ -112,7 +154,7 @@ describe('authentication UI and API contract', () => {
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
     fetch.mockResolvedValueOnce(response(200, { user }))
     await browser.click(screen.getByRole('button', { name: 'Retry', exact: true }))
-    expect(await screen.findByText('You are signed in.')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Your boards' })).toBeVisible()
   })
 
   it('registers with only contract fields and immediately displays the signed-in account', async () => {
@@ -123,7 +165,7 @@ describe('authentication UI and API contract', () => {
     await browser.type(screen.getByLabelText('Confirm password'), password)
     fetch.mockResolvedValueOnce(response(201, { user }))
     await browser.click(screen.getByRole('button', { name: 'Create account', exact: true }))
-    expect(await screen.findByText('You are signed in.')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Your boards' })).toBeVisible()
     const [url, options] = fetch.mock.calls[1]
     expect(url).toMatch(/\/register$/)
     expect(JSON.parse(options.body)).toEqual({ name: user.name, email: user.email, password })
@@ -197,9 +239,10 @@ describe('authentication UI and API contract', () => {
   it('retains the account on failed logout, then clears it after a successful 204 response', async () => {
     const { fetch, browser } = setup(response(200, { user }))
     fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await browser.click(await screen.findByRole('button', { name: 'Account' }))
     await browser.click(await screen.findByRole('button', { name: 'Log out' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Logout was not confirmed')
-    expect(screen.getByText('You are signed in.')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Your boards' })).toBeVisible()
     fetch.mockResolvedValueOnce(response(204))
     await browser.click(screen.getByRole('button', { name: 'Retry logout' }))
     expect(await screen.findByLabelText('Password')).toBeVisible()
@@ -210,7 +253,7 @@ describe('authentication UI and API contract', () => {
 
   it('clears the account on a protected API 401 without an automatic login loop', async () => {
     const { fetch } = setup(response(200, { user }))
-    await screen.findByText('You are signed in.')
+    await screen.findByRole('heading', { name: 'Your boards' })
     fetch.mockResolvedValueOnce(failure(401, 'UNAUTHENTICATED', 'Sign in to continue.'))
     await act(async () => { await expect(apiRequest('/api/protected')).rejects.toMatchObject({ status: 401 }) })
     expect(await screen.findByLabelText('Password')).toBeVisible()

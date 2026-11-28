@@ -1,6 +1,6 @@
-# Authentication backend
+# Backend
 
-Node.js 26 LTS + Express + MongoDB. Implements registration, login, logout, session restoration and display-name updates. The frontend is a separate task for Hasan.
+Node.js 26 LTS + Express + MongoDB. Provides authentication, profile editing, boards, membership and invitations.
 
 ## Source layout
 
@@ -11,17 +11,20 @@ src/
       auth.routes.js  Registration, login, logout and current-user routes
       auth.user.js    Public user serialization and database projection
       password.js     Salted password hashing and verification
-    boards/           Future board feature (placeholder)
+    boards/           Board, member and invitation routes
     cards/            Future card/list feature (placeholder)
   middleware/
     auth.js           Current-user authentication middleware
+    boardAccess.js    Board membership and ownership checks
   app.js              Express/session assembly and feature mounting hook
   config.js           Environment validation and shared session settings
   database.js         Shared MongoDB client and indexes
   errors.js           Shared API errors and redacted logging
   index.js            HTTP startup and graceful shutdown
+  routes.js           Mounts board, member and invitation routes
 test/
-  auth.test.js        Authentication integration tests
+  auth.test.js        Authentication and profile integration tests
+  boards.test.js      Board, membership and invitation integration tests
 scripts/
   setup-env.js        Private local environment generation
 ```
@@ -81,6 +84,16 @@ Handle 429 using `Retry-After`. A 401 from `/me` means signed out; network/500 e
 A registration 503 with `ACCOUNT_CREATED_LOGIN_REQUIRED` means the account exists but its session
 could not be saved; use login after recovery. Duplicate emails return 409 `EMAIL_IN_USE`.
 
+## Boards and invitations
+
+The signed-in user's boards are available at `/api/boards`. Board members can
+view and edit board details. The owner can delete the board, manage invitations
+and remove other members. Non-owner members can leave a board.
+
+Owners invite by email address under `/api/boards/:boardId/invitations`. Invitees
+view and respond to invitations under `/api/invitations`. The recipient's signed-in
+email identifies which invitations they can act on.
+
 ## Configuration
 
 Environment variables override `.env` values. The example file contains development defaults and an empty secret; run `setup:env` instead of deploying the example unchanged.
@@ -107,13 +120,13 @@ npm test
 npm audit --audit-level=low
 ```
 
-Tests use a random `auth_test_qa_...` database and drop only that database afterward. They require real MongoDB and loopback networking. To use another **dedicated test deployment**, set `TEST_MONGODB_URI`:
+The suites use separate randomly named `auth_test_qa_...` and `boards_test_...` databases and drop them afterward. They require real MongoDB and loopback networking. To use another **dedicated test deployment**, set `TEST_MONGODB_URI`:
 
 ```bash
 TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test
 ```
 
-Do not point tests at production. Tests cover concurrent registration, cookies, persistence, invalidation, expiry, CSRF/CORS, rate limits, production configuration and injected failures. No frontend or deployment tests are implied.
+Do not point tests at production. Tests cover authentication, profile persistence, board access, memberships, invitations and API protections.
 
 ## Add a protected feature route
 

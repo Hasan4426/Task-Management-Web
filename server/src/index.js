@@ -3,6 +3,7 @@ import { createApp } from './app.js'
 import { loadConfig } from './config.js'
 import { connectDatabase } from './database.js'
 import { logFailure } from './errors.js'
+import { registerRoutes } from './routes.js'
 
 async function start() {
   let config
@@ -16,7 +17,7 @@ async function start() {
 
   const database = await connectDatabase(config)
   try {
-    const server = createServer(createApp({ config, database }))
+    const server = createServer(createApp({ config, database, registerRoutes }))
     server.requestTimeout = 15000
     server.headersTimeout = 10000
     let stopping = false
