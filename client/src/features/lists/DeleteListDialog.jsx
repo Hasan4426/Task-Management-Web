@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { deleteList } from './listsApi.js'
-
+import { useCards } from '../cards/CardsContext.jsx'
 export default function DeleteListDialog({ boardId, list, otherLists, onDeleted, onClose }) {
+  const { reload } = useCards()
   const canMove = otherLists.length > 0
   const [targetId, setTargetId] = useState(otherLists[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
@@ -21,9 +22,13 @@ export default function DeleteListDialog({ boardId, list, otherLists, onDeleted,
     setBusy(true)
     setError('')
     try {
-      await deleteList(boardId, list.id, canMove ? targetId : undefined)
-      onDeleted(list, otherLists.find((other) => other.id === targetId) ?? null)
-    } catch (failure) {
+   await deleteList(boardId, list.id, canMove ? targetId : undefined)
+
+   reload()
+
+   onDeleted(list, otherLists.find((other) => other.id === targetId) ?? null)
+   }
+   catch (failure) {
       setError(failure.fields?.moveCardsTo
         ?? (failure.code === 'LIST_NOT_EMPTY' && !canMove ? 'This list still has cards. Create another list to move them to first.' : failure.message))
       setBusy(false)

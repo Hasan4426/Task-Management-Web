@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-
+import ListCards from '../cards/ListCards.jsx'
 export default function ListColumn({
   list,
   onRename,
@@ -117,7 +117,9 @@ export default function ListColumn({
         </div>
       </div>
 
-      <div className="list-body">{children}</div>
+      <div className="list-body">
+        <ListCards listId={list.id} />
+      </div>
     </section>
   )
 }

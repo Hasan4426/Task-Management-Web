@@ -3,8 +3,10 @@ import AddListForm from './AddListForm.jsx'
 import DeleteListDialog from './DeleteListDialog.jsx'
 import ListColumn from './ListColumn.jsx'
 import { listLists, updateList, reorderLists } from './listsApi.js'
+import { useCards } from '../cards/CardsContext.jsx'
 
 export default function BoardLists({ boardId, renderCards, onListDeleted }) {
+  const { error: cardsError, clearError } = useCards()
   const [state, setState] = useState({ status: 'loading', lists: [], error: '' })
   const [deleting, setDeleting] = useState(null)
   const [draggedId, setDraggedId] = useState(null)
@@ -171,6 +173,14 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
 
   return (
     <>
+       {cardsError && (
+      <div role="alert" className="list-notice">
+        {cardsError}{' '}
+        <button className="link-button" onClick={clearError}>
+          Dismiss
+        </button>
+      </div>
+    )}
       {state.lists.map((list, index) => (
         <ListColumn
           key={list.id}

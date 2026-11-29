@@ -6,6 +6,7 @@ import { backgroundColor } from './backgrounds.js'
 import { deleteBoard, getBoard, removeMember, updateBoard } from './boardsApi.js'
 import ShareDialog from './ShareDialog.jsx'
 import BoardLists from '../lists/BoardLists.jsx'
+import { CardsProvider } from '../cards/CardsContext.jsx'
 export default function BoardPage({ boardId }) {
   const { user } = useAuth()
   const [state, setState] = useState({ status: 'loading', board: null, members: [], error: '' })
@@ -115,7 +116,11 @@ export default function BoardPage({ boardId }) {
     </div>
 
     <div className="board-canvas">
-      <BoardLists boardId={board.id} />
+      <CardsProvider boardId={board.id}>
+        <BoardLists boardId={board.id} />
+      </CardsProvider>
+      
+
     </div>
 
     {sharing && <ShareDialog

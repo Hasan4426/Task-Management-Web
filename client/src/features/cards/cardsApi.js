@@ -1,0 +1,29 @@
+
+import { apiRequest } from '../../api/client.js'
+
+export async function getCards(boardId) {
+  const data = await apiRequest(`/api/boards/${boardId}/cards`)
+  return data.cards
+}
+
+export async function createCard(boardId, { title, listId }) {
+  const data = await apiRequest(`/api/boards/${boardId}/cards`, {
+    method: 'POST',
+    body: { title, listId },
+  })
+  return data.card
+}
+
+export async function updateCard(boardId, cardId, updates) {
+  const data = await apiRequest(`/api/boards/${boardId}/cards/${cardId}`, {
+    method: 'PATCH',
+    body: updates,
+  })
+  return data.card
+}
+
+export async function deleteCard(boardId, cardId) {
+  return apiRequest(`/api/boards/${boardId}/cards/${cardId}`, {
+    method: 'DELETE',
+  })
+}

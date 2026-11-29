@@ -1,0 +1,161 @@
+/* Styles for the cards feature only. Every class starts with "tm-" so it cannot clash with the team's CSS. */
+
+.tm-cards,
+.tm-cards *,
+.tm-card,
+.tm-card * {
+  box-sizing: border-box;
+}
+
+.tm-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 60px;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.tm-cards--over {
+  background: rgba(99, 91, 255, 0.1);
+  border-color: #635bff;
+}
+
+.tm-cards__empty {
+  text-align: center;
+  padding: 14px 0;
+  font-size: 13px;
+  color: #8a90a2;
+}
+
+.tm-cards__add {
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px dashed #c3c6d6;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  outline: none;
+}
+
+.tm-cards__add:focus {
+  background: #fff;
+  border-style: solid;
+  border-color: #635bff;
+}
+
+.tm-card {
+  background: #fff;
+  color: #252b42;
+  border: 1px solid #e6e8f0;
+  border-radius: 10px;
+  padding: 12px 12px 10px;
+  box-shadow: 0 1px 2px rgba(25, 30, 60, 0.06), 0 2px 8px rgba(25, 30, 60, 0.04);
+  cursor: grab;
+  transition: box-shadow 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.tm-card:hover {
+  border-color: #d9d6ff;
+  box-shadow: 0 4px 14px rgba(60, 50, 160, 0.12);
+}
+
+.tm-card--dragging {
+  opacity: 0.4;
+}
+
+.tm-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tm-card__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.tm-card__delete {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: -3px -4px 0 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #a4a9b9;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.tm-card:hover .tm-card__delete,
+.tm-card__delete:focus {
+  opacity: 1;
+}
+
+.tm-card__delete:hover {
+  background: #fff0f0;
+  color: #d64b4b;
+}
+
+.tm-card__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tm-card__key {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b7186;
+}
+
+.tm-card__due {
+  font-size: 12px;
+  color: #8a90a2;
+}
+
+.tm-priority {
+  appearance: none;
+  -webkit-appearance: none;
+  margin-left: auto;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+
+.tm-priority option {
+  background: #fff;
+  color: #252b42;
+}
+
+.tm-priority--low {
+  background: #e3f6ea;
+  color: #1f8a4c;
+}
+
+.tm-priority--medium {
+  background: #fff1d6;
+  color: #b06d00;
+}
+
+.tm-priority--high {
+  background: #ffe1e1;
+  color: #c93030;
+}

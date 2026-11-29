@@ -1,6 +1,9 @@
+
 import { createBoardsRouter } from './features/boards/boards.routes.js'
 import { createBoardMembersRouter, createInvitationsRouter } from './features/boards/invitations.routes.js'
 import { createListsRouter } from './features/lists/lists.routes.js'
+import { createCardsRouter } from './features/cards/cards.routes.js'
+
 export function registerRoutes(app) {
   const { database, requireAuth } = app.locals
   const deps = { database, requireAuth }
@@ -8,5 +11,6 @@ export function registerRoutes(app) {
   app.use('/api/boards', createBoardsRouter(deps))
   app.use('/api/boards/:boardId', createBoardMembersRouter(deps))
   app.use('/api/boards/:boardId/lists', createListsRouter(deps))
+  app.use('/api/boards/:boardId/cards', createCardsRouter(deps))
   app.use('/api/invitations', createInvitationsRouter(deps))
 }
