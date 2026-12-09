@@ -17,6 +17,35 @@ export async function connectDatabase(config) {
     const boardMembers = db.collection('boardMembers')
     const boardInvitations = db.collection('boardInvitations')
     const lists = db.collection('lists')
+    const statuses = db.collection('statuses')
+    const builtInStatuses = [
+  { key: 'todo', name: 'To Do', category: 'todo' },
+  { key: 'open', name: 'Open', category: 'todo' },
+  { key: 'inprogress', name: 'In Progress', category: 'inprogress' },
+  { key: 'building', name: 'Building', category: 'inprogress' },
+  { key: 'buildbroken', name: 'Build Broken', category: 'inprogress' },
+  { key: 'inreview', name: 'In Review', category: 'inprogress' },
+  { key: 'reopened', name: 'Reopened', category: 'inprogress' },
+  { key: 'done', name: 'Done', category: 'done' },
+  { key: 'closed', name: 'Closed', category: 'done' },
+  { key: 'resolved', name: 'Resolved', category: 'done' },
+]
+for (const status of builtInStatuses) {
+  await statuses.updateOne(
+    { key: status.key },
+    {
+      $set: {
+        ...status,
+        normalizedName: status.name.toLowerCase(),
+        scope: 'system',
+      },
+      $setOnInsert: {
+        createdAt: new Date(),
+      },
+    },
+    { upsert: true },
+  )
+}
     await lists.createIndex({ boardId: 1, position: 1 })
     await boardMembers.createIndex({ boardId: 1, userId: 1 }, { unique: true })
     await boardMembers.createIndex({ userId: 1, joinedAt: -1 })
@@ -26,7 +55,7 @@ export async function connectDatabase(config) {
     )
     await boardInvitations.createIndex({ email: 1, status: 1, createdAt: -1 })
 
-    return { client, db, users, boards, boardMembers, boardInvitations, lists }
+    return { client, db, users, boards, boardMembers, boardInvitations, lists, statuses}
   } catch (error) {
     await client.close().catch(() => {})
     throw error

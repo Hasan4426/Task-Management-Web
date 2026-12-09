@@ -1,51 +1,115 @@
 import React, { useCallback, useEffect, useState } from 'react'
+
 import AddListForm from './AddListForm.jsx'
 import DeleteListDialog from './DeleteListDialog.jsx'
 import ListColumn from './ListColumn.jsx'
-import { listLists, updateList, reorderLists } from './listsApi.js'
+
+import {
+  listLists,
+  getStatuses,
+  updateList,
+  reorderLists,
+  updateListLimits,
+} from './listsApi.js'
+
 import { useCards } from '../cards/CardsContext.jsx'
 
 export default function BoardLists({ boardId, renderCards, onListDeleted }) {
   const { error: cardsError, clearError } = useCards()
-  const [state, setState] = useState({ status: 'loading', lists: [], error: '' })
+
+  const [state, setState] = useState({
+    status: 'loading',
+    lists: [],
+    statuses: [],
+    error: '',
+  })
+
   const [deleting, setDeleting] = useState(null)
   const [draggedId, setDraggedId] = useState(null)
   const [reordering, setReordering] = useState(false)
 
   const load = useCallback(async (signal) => {
-    setState((previous) => ({ ...previous, status: 'loading', error: '' }))
+    setState((previous) => ({
+      ...previous,
+      status: 'loading',
+      error: '',
+    }))
 
     try {
-      const { lists } = await listLists(boardId, signal)
-      setState({ status: 'ready', lists, error: '' })
+      const [{ lists }, { statuses }] = await Promise.all([
+        listLists(boardId, signal),
+        getStatuses(boardId, signal),
+      ])
+
+      setState({
+        status: 'ready',
+        lists,
+        statuses,
+        error: '',
+      })
     } catch (failure) {
       if (signal?.aborted) return
-      setState((previous) => ({ ...previous, status: 'error', error: failure.message }))
+
+      setState((previous) => ({
+        ...previous,
+        status: 'error',
+        error: failure.message,
+      }))
     }
   }, [boardId])
 
   useEffect(() => {
     const controller = new AbortController()
+
     void load(controller.signal)
+
     return () => controller.abort()
   }, [load])
 
+  // Associate each list with its actual status document.
+  // Each list has exactly ONE statusId.
+  const listsWithStatuses = state.lists.map((list) => ({
+    ...list,
+    status: state.statuses.find(
+      (status) => status.id === list.statusId
+    ) ?? null,
+  }))
+
+  // All statuses currently assigned to lists on this board.
+  const usedStatusIds = new Set(
+    state.lists.map((list) => list.statusId).filter(Boolean)
+  )
+
+  // Only statuses assigned to columns can be selected by cards.
+  const boardStatuses = state.statuses.filter(
+    (status) => usedStatusIds.has(status.id)
+  )
+
   const closeDelete = useCallback(() => setDeleting(null), [])
 
-  const replaceList = (listId, next) =>
-    setState((s) => ({
-      ...s,
-      lists: s.lists.map((list) => list.id === listId ? next : list),
+  function replaceList(listId, next) {
+    setState((previous) => ({
+      ...previous,
+      lists: previous.lists.map((list) =>
+        list.id === listId ? next : list
+      ),
     }))
+  }
 
   async function handleRename(list, title) {
     const trimmed = title.trim()
+
     if (!trimmed || trimmed === list.title) return
 
     replaceList(list.id, { ...list, title: trimmed })
 
     try {
-      const { list: saved } = await updateList(boardId, list.id, trimmed)
+      const { list: saved } = await updateList(
+        boardId,
+        list.id,
+        trimmed
+      )
+
       replaceList(list.id, saved)
     } catch (failure) {
       replaceList(list.id, list)
@@ -55,12 +119,17 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
 
   function handleDeleted(list, movedTo) {
     setDeleting(null)
-    setState((s) => ({
-      ...s,
-      lists: s.lists
+
+    setState((previous) => ({
+      ...previous,
+      lists: previous.lists
         .filter((other) => other.id !== list.id)
-        .map((item, index) => ({ ...item, position: index })),
+        .map((item, index) => ({
+          ...item,
+          position: index,
+        })),
     }))
+
     onListDeleted?.({ list, movedTo })
   }
 
@@ -68,7 +137,11 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
     if (reordering) return
 
     setReordering(true)
-    setState((s) => ({ ...s, lists: nextLists }))
+
+    setState((previous) => ({
+      ...previous,
+      lists: nextLists,
+    }))
 
     try {
       const { lists: savedLists } = await reorderLists(
@@ -76,10 +149,19 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
         nextLists.map((list) => list.id)
       )
 
-      setState((s) => ({ ...s, lists: savedLists }))
+      setState((previous) => ({
+        ...previous,
+        lists: savedLists,
+      }))
     } catch (failure) {
-      setState((s) => ({ ...s, lists: previousLists }))
-      window.alert(`Could not save the new list order: ${failure.message}`)
+      setState((previous) => ({
+        ...previous,
+        lists: previousLists,
+      }))
+
+      window.alert(
+        `Could not save the new list order: ${failure.message}`
+      )
     } finally {
       setReordering(false)
       setDraggedId(null)
@@ -90,17 +172,26 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
     if (reordering) return
 
     const previousLists = state.lists
-    const currentIndex = previousLists.findIndex((list) => list.id === listId)
+
+    const currentIndex = previousLists.findIndex(
+      (list) => list.id === listId
+    )
+
     const nextIndex = currentIndex + direction
 
     if (nextIndex < 0 || nextIndex >= previousLists.length) return
 
     const nextLists = [...previousLists]
+
     const [movedList] = nextLists.splice(currentIndex, 1)
+
     nextLists.splice(nextIndex, 0, movedList)
 
     void saveOrder(
-      nextLists.map((list, index) => ({ ...list, position: index })),
+      nextLists.map((list, index) => ({
+        ...list,
+        position: index,
+      })),
       previousLists
     )
   }
@@ -112,6 +203,7 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
     }
 
     setDraggedId(listId)
+
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', listId)
   }
@@ -130,19 +222,29 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
     }
 
     const previousLists = state.lists
-    const sourceIndex = previousLists.findIndex((list) => list.id === draggedId)
-    const targetIndex = previousLists.findIndex((list) => list.id === targetId)
+
+    const sourceIndex = previousLists.findIndex(
+      (list) => list.id === draggedId
+    )
+
+    const targetIndex = previousLists.findIndex(
+      (list) => list.id === targetId
+    )
 
     if (sourceIndex === -1 || targetIndex === -1) return
 
-    const targetElement = event.currentTarget
-    const rect = targetElement.getBoundingClientRect()
-    const insertAfter = event.clientX > rect.left + rect.width / 2
+    const rect = event.currentTarget.getBoundingClientRect()
+
+    const insertAfter =
+      event.clientX > rect.left + rect.width / 2
 
     const nextLists = [...previousLists]
+
     const [movedList] = nextLists.splice(sourceIndex, 1)
 
-    let insertionIndex = nextLists.findIndex((list) => list.id === targetId)
+    let insertionIndex = nextLists.findIndex(
+      (list) => list.id === targetId
+    )
 
     if (insertAfter) insertionIndex += 1
 
@@ -156,15 +258,39 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
     void saveOrder(updatedLists, previousLists)
   }
 
+  async function handleUpdateLimits(list, limits) {
+    const { list: saved } = await updateListLimits(
+      boardId,
+      list.id,
+      limits
+    )
+
+    replaceList(list.id, saved)
+  }
+
+  function handleStatusCreated(status) {
+    setState((previous) => ({
+      ...previous,
+      statuses: [...previous.statuses, status],
+    }))
+  }
+
   if (state.status === 'loading' && state.lists.length === 0) {
-    return <p role="status" className="list-notice">Loading lists…</p>
+    return (
+      <p role="status" className="list-notice">
+        Loading lists…
+      </p>
+    )
   }
 
   if (state.status === 'error') {
     return (
       <div role="alert" className="list-notice">
         {state.error}{' '}
-        <button className="link-button" onClick={() => void load()}>
+        <button
+          className="link-button"
+          onClick={() => void load()}
+        >
           Try again
         </button>
       </div>
@@ -173,21 +299,24 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
 
   return (
     <>
-       {cardsError && (
-      <div role="alert" className="list-notice">
-        {cardsError}{' '}
-        <button className="link-button" onClick={clearError}>
-          Dismiss
-        </button>
-      </div>
-    )}
-      {state.lists.map((list, index) => (
+      {cardsError && (
+        <div role="alert" className="list-notice">
+          {cardsError}{' '}
+          <button className="link-button" onClick={clearError}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {listsWithStatuses.map((list, index) => (
         <ListColumn
           key={list.id}
           list={list}
+          statuses={boardStatuses}
           onRename={handleRename}
           onDelete={setDeleting}
           onMove={moveList}
+          onUpdateLimits={handleUpdateLimits}
           canMoveLeft={index > 0}
           canMoveRight={index < state.lists.length - 1}
           draggable={!reordering}
@@ -197,15 +326,21 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
           onDrop={handleDrop}
           onDragEnd={() => setDraggedId(null)}
         >
-          {renderCards?.(list)}
+          {renderCards?.(list, boardStatuses)}
         </ListColumn>
       ))}
 
       <AddListForm
         boardId={boardId}
         hasLists={state.lists.length > 0}
+        statuses={state.statuses}
+        usedStatusIds={usedStatusIds}
+        onStatusCreated={handleStatusCreated}
         onCreated={(list) =>
-          setState((s) => ({ ...s, lists: [...s.lists, list] }))
+          setState((previous) => ({
+            ...previous,
+            lists: [...previous.lists, list],
+          }))
         }
       />
 
@@ -213,7 +348,9 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
         <DeleteListDialog
           boardId={boardId}
           list={deleting}
-          otherLists={state.lists.filter((list) => list.id !== deleting.id)}
+          otherLists={state.lists.filter(
+            (list) => list.id !== deleting.id
+          )}
           onDeleted={handleDeleted}
           onClose={closeDelete}
         />

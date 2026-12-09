@@ -6,7 +6,7 @@ import { useCards } from './CardsContext.jsx'
 // Everything to do with cards inside ONE list/column:
 // the cards, the "+ Add card" input, and the drop area for dragged cards.
 // This is the only thing ListColumn.jsx needs to render:  <ListCards listId={list.id} />
-export default function ListCards({ listId }) {
+export default function ListCards({ listId, statuses = [] }) {
   const { cardsInList, addCard, draggedId, dropOn } = useCards()
   const [title, setTitle] = useState('')
   const [isOver, setIsOver] = useState(false)
@@ -18,19 +18,30 @@ export default function ListCards({ listId }) {
       className={`tm-cards ${isOver ? 'tm-cards--over' : ''}`}
       onDragOver={(e) => {
         if (!draggedId) return // only react to cards being dragged
+
         e.preventDefault() // required, otherwise the drop is refused
+        e.stopPropagation() // prevent the event from reaching ListColumn
         setIsOver(true)
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setIsOver(false)
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+          setIsOver(false)
+        }
       }}
-      onDrop={() => {
+      onDrop={(e) => {
+        e.preventDefault()
+        e.stopPropagation() // prevent the card drop from triggering column reordering
+
         setIsOver(false)
         dropOn(listId)
       }}
     >
       {cards.map((card) => (
-        <CardItem key={card.id} card={card} />
+        <CardItem
+          key={card.id}
+          card={card}
+          statuses={statuses}
+        />
       ))}
 
       {cards.length === 0 && <p className="tm-cards__empty">No cards yet</p>}

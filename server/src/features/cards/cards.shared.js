@@ -9,6 +9,7 @@ export function publicCard(card) {
     id: card._id.toHexString(),
     boardId: card.boardId.toHexString(),
     listId: card.listId.toHexString(),
+    statusId: card.statusId?.toHexString() ?? null,
     key: card.key,
     title: card.title,
     description: card.description ?? '',

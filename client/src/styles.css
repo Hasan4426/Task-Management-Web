@@ -145,6 +145,48 @@ a { color: inherit; }
 .board-canvas { flex: 1; display: flex; align-items: flex-start; gap: 8px; padding: 12px; overflow-x: auto; }
 .list-notice { margin: 0; padding: 12px 16px; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .list-column, .add-list { width: 272px; flex-shrink: 0; border-radius: 12px; color: var(--text); }
+
+.list-card-count {
+  flex-shrink: 0;
+  color: #626f86;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 5px;
+}
+.collapse-list-button {
+  border: 0;
+  background: transparent;
+  color: #626f86;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.collapse-list-button:hover {
+  background: #091e4214;
+}
+.list-column-collapsed {
+  width: 56px;
+  min-height: 110px;
+  padding: 8px 4px;
+}
+.list-column-collapsed .list-header {
+  flex-direction: column;
+  gap: 8px;
+}
+.collapsed-list-title {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-weight: 600;
+  font-size: 13px;
+  max-height: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.list-column-collapsed .menu-wrapper {
+  position: relative;
+}
 .list-column { background: #f1f2f4; padding: 4px 8px 8px; box-shadow: 0 1px 1px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31); }
 .list-header { display: flex; align-items: center; gap: 4px; }
 .list-drag-handle {
@@ -158,29 +200,116 @@ a { color: inherit; }
   border-radius: 4px;
   flex-shrink: 0;
 }
-
 .list-drag-handle:hover {
   background: #091e4214;
   color: #172b4d;
 }
-
 .list-drag-handle:active {
   cursor: grabbing;
 }
-
 .list-drag-handle:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
-
 .list-column-dragging {
   opacity: 0.4;
   transform: rotate(1deg);
 }
-
 .list-menu .menu-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+.board-page {
+  position: relative;
+}
+.board-mini-map {
+  position: absolute;
+  bottom: 20px;
+  right: 24px;
+  z-index: 10;
+  padding: 8px;
+  background: rgba(30, 30, 30, 0.9);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+}
+.board-mini-map-track {
+  width: 120px;
+  height: 30px;
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+.board-mini-map-lists {
+  display: flex;
+  width: 100%;
+  height: 24px;
+  gap: 2px;
+}
+.board-mini-map-lists span {
+  flex: 1;
+  min-width: 0;
+  background: #555;
+  border-radius: 2px;
+}
+.board-mini-map-viewport {
+  position: absolute;
+  top: 0;
+  height: 30px;
+  border: 2px solid #579dff;
+  border-radius: 5px;
+  background: rgba(87, 157, 255, 0.12);
+  cursor: grab;
+  touch-action: none;
+}
+.board-mini-map-viewport:active {
+  cursor: grabbing;
+}
+.list-card-count {
+  color: #626f86;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 0 4px;
+}
+
+.list-limit-warning {
+  color: #c9372c;
+  font-size: 17px;
+  cursor: pointer;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  padding: 4px;
+}
+
+.list-limit-warning:hover {
+  color: #a61b13;
+  transform: scale(1.1);
+}
+
+.column-limit-dialog > p {
+  color: var(--text-subtle);
+  line-height: 1.5;
+  margin: 16px 0;
+}
+
+.column-limit-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.column-limit-fields label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+@media (max-width: 560px) {
+  .column-limit-fields {
+    grid-template-columns: 1fr;
+  }
 }
 .list-title { flex: 1; min-width: 0; margin: 0; font-size: 14px; }
 .list-title-button { width: 100%; text-align: left; border: 0; background: none; color: inherit; font-weight: 600; font-size: 14px; padding: 6px 8px; border-radius: 3px; word-break: break-word; }
@@ -212,3 +341,682 @@ a { color: inherit; }
 
 .auth-page { max-width: 400px; margin: 64px auto; padding: 32px 40px; box-shadow: var(--shadow); border-radius: 8px; }
 .auth-page h1 { text-align: center; color: var(--text-subtle); font-size: 24px; }
+
+/* ========================================
+   STATUS CATEGORY COLORS
+======================================== */
+
+/* To Do - Grey */
+.status-color--todo,
+.tm-status--todo {
+  color: #64748b;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+
+/* In Progress - Blue */
+.status-color--inprogress,
+.tm-status--inprogress {
+  color: #2563eb;
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+/* Done - Green */
+.status-color--done,
+.tm-status--done {
+  color: #15803d;
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+/* Status selector */
+.tm-status {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+/* Keep the dropdown options readable */
+.tm-status option {
+  background-color: white;
+  color: #1e293b;
+}
+
+/* Status color preview when creating a list */
+.status-color {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ========================================
+   STATUS CATEGORY COLORS
+======================================== */
+
+/* To Do - Grey */
+.status-option--todo {
+  color: #475569;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+
+/* In Progress - Blue */
+.status-option--inprogress {
+  color: #1d4ed8;
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+/* Done - Green */
+.status-option--done {
+  color: #15803d;
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+/* ========================================
+   ADD LIST STATUS SUGGESTIONS
+======================================== */
+
+.status-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.status-search-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.status-search-option small {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.status-search-option:hover,
+.status-category-option:hover,
+.tm-status-option:hover {
+  filter: brightness(0.95);
+}
+
+.status-search-create {
+  padding: 9px 12px;
+  border: 1px dashed #94a3b8;
+  border-radius: 7px;
+  background: #f8fafc;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-search-empty {
+  padding: 8px;
+  margin: 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+/* Selected status in Add List */
+.selected-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.selected-status button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* ========================================
+   CUSTOM STATUS CATEGORY SELECTION
+======================================== */
+
+.custom-category-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.status-category-option {
+  padding: 8px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.status-category-option.selected {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ========================================
+   CARD STATUS DROPDOWN
+======================================== */
+
+.tm-status-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.tm-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 105px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tm-status--todo {
+  color: #475569;
+  background-color: #e2e8f0;
+  border: 1px solid #cbd5e1;
+}
+
+.tm-status--inprogress {
+  color: #1d4ed8;
+  background-color: #dbeafe;
+  border: 1px solid #bfdbfe;
+}
+
+.tm-status--done {
+  color: #15803d;
+  background-color: #dcfce7;
+  border: 1px solid #bbf7d0;
+}
+
+.tm-status-arrow {
+  font-size: 10px;
+}
+
+.tm-status-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 160px;
+  padding: 7px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.15);
+}
+
+.tm-status-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.tm-status-option.selected {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.tm-status-check {
+  font-weight: 800;
+}
+
+.tm-status-empty {
+  margin: 0;
+  padding: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+/* ========================================
+   CARD PRIORITY CUSTOM DROPDOWN
+======================================== */
+
+.tm-priority-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.tm-priority {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 90px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tm-priority--low {
+  color: #15803d;
+  background-color: #dcfce7;
+  border: 1px solid #bbf7d0;
+}
+
+.tm-priority--medium {
+  color: #c2410c;
+  background-color: #ffedd5;
+  border: 1px solid #fed7aa;
+}
+
+.tm-priority--high {
+  color: #b91c1c;
+  background-color: #fee2e2;
+  border: 1px solid #fecaca;
+}
+
+.tm-priority-arrow {
+  font-size: 10px;
+}
+
+.tm-priority-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 120px;
+  padding: 7px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.15);
+}
+
+.tm-priority-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.tm-priority-option:hover {
+  filter: brightness(0.95);
+}
+
+.tm-priority-option.selected {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+/* Board type selection */
+.board-type-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: none;
+  padding: 0;
+  margin: 16px 0;
+}
+
+.board-type-picker legend {
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.board-type-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.board-type-option:hover {
+  background: #f8fafc;
+}
+
+.board-type-option.selected {
+  border: 2px solid #3b82f6;
+  background: #eff6ff;
+  padding: 11px;
+}
+
+.board-type-option input {
+  margin-top: 4px;
+  accent-color: #3b82f6;
+}
+
+.board-type-option strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.board-type-option p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+/* ========================================
+   WORKFLOW EDITOR
+======================================== */
+
+.workflow-backdrop {
+  align-items: center;
+  padding: 24px;
+}
+
+.workflow-modal {
+  max-width: 1100px;
+  width: 100%;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  padding: 22px;
+  overflow: hidden;
+}
+
+.workflow-header {
+  flex-shrink: 0;
+  gap: 20px;
+}
+
+.workflow-subtitle {
+  margin: 6px 0 0;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+
+.workflow-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: 20px 0 12px;
+  flex-shrink: 0;
+}
+
+.workflow-instructions {
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+
+.workflow-cancel-add {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.workflow-cancel-add:hover {
+  background: #cbd5e1;
+}
+
+.workflow-error {
+  margin: 0 0 10px;
+}
+
+.workflow-canvas {
+  position: relative;
+  width: 100%;
+  min-height: 350px;
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: #f8fafc;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 20px 20px;
+  touch-action: pan-x pan-y;
+}
+
+.workflow-canvas-content {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.workflow-connections {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.workflow-edge {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.workflow-edge-hitbox {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18px;
+}
+
+.workflow-edge-line {
+  fill: none;
+  stroke: #579dff;
+  stroke-width: 2.5px;
+  pointer-events: none;
+}
+
+.workflow-edge:hover .workflow-edge-line {
+  stroke: #c9372c;
+  stroke-width: 3.5px;
+}
+
+.workflow-node {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 190px;
+  height: 76px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  z-index: 2;
+  user-select: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.workflow-node-selectable {
+  cursor: pointer;
+  border-color: #93c5fd;
+}
+
+.workflow-node-selectable:hover {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.workflow-node-selected {
+  border: 2px solid #2563eb;
+  background: #eff6ff;
+}
+
+.workflow-node-drag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  color: #64748b;
+  font-size: 20px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.workflow-node-drag:hover {
+  background: #f1f5f9;
+  color: #2563eb;
+}
+
+.workflow-node-drag:active {
+  cursor: grabbing;
+}
+
+.workflow-node-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+}
+
+.workflow-node-label {
+  color: #64748b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.workflow-node-content strong {
+  overflow: hidden;
+  color: #172b4d;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-node-check {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  padding: 3px 7px;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.workflow-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  text-align: center;
+  color: var(--text-subtle);
+}
+
+.workflow-empty h3 {
+  margin: 0 0 8px;
+  color: var(--text);
+}
+
+.workflow-empty p {
+  max-width: 400px;
+  line-height: 1.5;
+}
+
+.workflow-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
+  flex-shrink: 0;
+}
+
+.workflow-summary {
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+
+.workflow-summary strong {
+  color: var(--text);
+}
+
+.workflow-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workflow-settings-button {
+  white-space: nowrap;
+}
+
+@media (max-width: 650px) {
+  .workflow-backdrop {
+    padding: 10px;
+  }
+
+  .workflow-modal {
+    max-height: calc(100vh - 20px);
+    padding: 16px;
+  }
+
+  .workflow-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .workflow-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .workflow-footer-actions {
+    width: 100%;
+  }
+
+  .workflow-footer-actions button {
+    flex: 1;
+  }
+}

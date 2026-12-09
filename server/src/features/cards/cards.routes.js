@@ -63,6 +63,30 @@ export function createCardsRouter({ database, requireAuth }) {
     return list
   }
 
+  // Find the list associated with a particular status.
+  // Each status belongs to exactly one list on a board.
+  async function findListByStatus(rawStatusId, boardId) {
+    if (
+      typeof rawStatusId !== 'string' ||
+      !/^[a-f\d]{24}$/i.test(rawStatusId)
+    ) {
+      throw badRequest('Choose a valid status')
+    }
+
+    const statusId = new ObjectId(rawStatusId)
+
+    const list = await lists.findOne({
+      boardId,
+      statusId,
+    })
+
+    if (!list) {
+      throw badRequest('This status is not assigned to a list on this board')
+    }
+
+    return list
+  }
+
   // ---------- GET all cards in a board ----------
   // (no more "Board not found" check: requireBoardMember already did it and set req.board)
   router.get('/', member, async (req, res) => {
@@ -120,6 +144,7 @@ export function createCardsRouter({ database, requireAuth }) {
       description: body.description || '',
       boardId: board._id,
       listId: list._id,
+      statusId: list.statusId, //the card inherits the status assigned to its list
       type,
       priority: body.priority || 'medium',
       dueDate: body.dueDate ? new Date(body.dueDate) : null,
@@ -139,7 +164,7 @@ export function createCardsRouter({ database, requireAuth }) {
     const body = req.body
 
     // copy only the fields we allow to change
-    const editable = ['title', 'description', 'dueDate', 'priority', 'listId', 'rank']
+    const editable = ['title', 'description', 'dueDate', 'priority', 'listId', 'statusId', 'rank']
     const updates = {}
     for (const field of editable) {
       if (body[field] !== undefined) updates[field] = body[field]
@@ -156,10 +181,21 @@ export function createCardsRouter({ database, requireAuth }) {
 
     // text -> real Date / ObjectId (the driver does not convert for you, Mongoose did)
     if (updates.dueDate) updates.dueDate = new Date(updates.dueDate)
-    if (updates.listId !== undefined) {
-      const list = await findList(updates.listId, req.board._id)    // the new list must be on this board
-      updates.listId = list._id
-    }
+
+// If the user moves the card to another list, it inherits that list's status.
+if (updates.listId !== undefined) {
+  const list = await findList(updates.listId, req.board._id)
+  updates.listId = list._id
+  updates.statusId = list.statusId
+}
+
+// If the user changes the status, find the list assigned to that status.
+else if (updates.statusId !== undefined) {
+  const list = await findListByStatus(updates.statusId, req.board._id)
+
+  updates.statusId = list.statusId
+  updates.listId = list._id
+}
 
     // your version: findOneAndUpdate(filter, updates, { new: true, runValidators: true })
     const card = await cards.findOneAndUpdate(

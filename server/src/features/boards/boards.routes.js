@@ -3,7 +3,7 @@ import { ObjectId } from 'mongodb'
 import { ApiError } from '../../errors.js'
 import { requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
-import { BOARD_CHILD_COLLECTIONS, boardInput, loadMembers, publicBoard } from './boards.shared.js'
+import { BOARD_CHILD_COLLECTIONS, boardInput, loadMembers, publicBoard, requireObject } from './boards.shared.js'
 
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 100
@@ -24,10 +24,20 @@ export function createBoardsRouter({ database, requireAuth }) {
   const owner = [...member, requireBoardOwner]
 
   router.post('/', requireAuth, requireJson, readJson, async (req, res) => {
-    const { title, background } = boardInput(req.body, { partial: false })
+    const { title, background, boardType } = boardInput(req.body, { partial: false })
     const now = new Date()
     const ownerId = new ObjectId(req.user.id)
-    const board = { _id: new ObjectId(), title, background, ownerId, createdAt: now, updatedAt: now }
+
+    const board = {
+      _id: new ObjectId(),
+      title,
+      background,
+      boardType,
+      workflowTransitions: [],
+      ownerId,
+      createdAt: now,
+      updatedAt: now,
+    }
 
     await boards.insertOne(board)
     try {
@@ -78,6 +88,110 @@ export function createBoardsRouter({ database, requireAuth }) {
       members,
     })
   })
+
+router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res) => {
+  requireObject(req.body, ['transitions'])
+
+  if (req.board.boardType !== 'workflow') {
+    throw new ApiError(
+      400,
+      'INVALID_BOARD_TYPE',
+      'Workflow transitions can only be configured on Workflow Boards.'
+    )
+  }
+
+  const { transitions } = req.body
+
+  if (!Array.isArray(transitions)) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Transitions must be an array.'
+    )
+  }
+
+  const validId = (id) =>
+    typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)
+
+  const seen = new Set()
+
+  for (const transition of transitions) {
+    if (
+      !transition ||
+      typeof transition !== 'object' ||
+      Array.isArray(transition) ||
+      Object.keys(transition).some(
+        (key) => !['fromListId', 'toListId'].includes(key)
+      ) ||
+      !validId(transition.fromListId) ||
+      !validId(transition.toListId) ||
+      transition.fromListId === transition.toListId
+    ) {
+      throw new ApiError(
+        400,
+        'VALIDATION_ERROR',
+        'Each transition must contain valid, different source and destination list IDs.'
+      )
+    }
+
+    const key = `${transition.fromListId}:${transition.toListId}`
+
+    if (seen.has(key)) {
+      throw new ApiError(
+        400,
+        'VALIDATION_ERROR',
+        'Duplicate transitions are not allowed.'
+      )
+    }
+
+    seen.add(key)
+  }
+
+  const listIds = [
+    ...new Set(
+      transitions.flatMap((transition) => [
+        transition.fromListId,
+        transition.toListId,
+      ])
+    ),
+  ].map((id) => new ObjectId(id))
+
+  const existingLists = await database.lists.find({
+    boardId: req.board._id,
+    _id: { $in: listIds },
+  }).project({ _id: 1 }).toArray()
+
+  if (existingLists.length !== listIds.length) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'All transition lists must belong to this board.'
+    )
+  }
+
+  const board = await boards.findOneAndUpdate(
+    { _id: req.board._id },
+    {
+      $set: {
+        workflowTransitions: transitions,
+        updatedAt: new Date(),
+      },
+    },
+    { returnDocument: 'after' }
+  )
+
+  if (!board) {
+    throw new ApiError(
+      404,
+      'BOARD_NOT_FOUND',
+      'This board does not exist or you do not have access to it.'
+    )
+  }
+
+  res.json({
+    board: publicBoard(board, { role: req.membership.role }),
+  })
+})
 
   router.patch('/:boardId', member, requireJson, readJson, async (req, res) => {
     const changes = boardInput(req.body, { partial: true })

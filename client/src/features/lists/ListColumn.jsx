@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
 import ListCards from '../cards/ListCards.jsx'
+import { useCards } from '../cards/CardsContext.jsx'
+import ColumnLimitDialog from './ColumnLimitDialog.jsx'
+
 export default function ListColumn({
   list,
+  statuses = [],
   onRename,
   onDelete,
   onMove,
+  onUpdateLimits,
   canMoveLeft,
   canMoveRight,
   draggable,
@@ -13,20 +18,45 @@ export default function ListColumn({
   onDragOver,
   onDrop,
   onDragEnd,
-  children,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [limitsOpen, setLimitsOpen] = useState(false)
+
   const menu = useRef(null)
+
+  const { cardsInList } = useCards()
+  const cardCount = cardsInList(list.id).length
+
+  const belowMinimum =
+    list.minLimit !== null &&
+    list.minLimit !== undefined &&
+    cardCount < list.minLimit
+
+  const aboveMaximum =
+    list.maxLimit !== null &&
+    list.maxLimit !== undefined &&
+    cardCount > list.maxLimit
+
+  const limitMessage = belowMinimum
+    ? `This column has ${cardCount} cards. The minimum is ${list.minLimit}.`
+    : aboveMaximum
+      ? `This column has ${cardCount} cards. The maximum is ${list.maxLimit}.`
+      : ''
 
   useEffect(() => {
     if (!menuOpen) return
 
     const onPointer = (event) => {
-      if (!menu.current?.contains(event.target)) setMenuOpen(false)
+      if (!menu.current?.contains(event.target)) {
+        setMenuOpen(false)
+      }
     }
 
     const onKey = (event) => {
-      if (event.key === 'Escape') setMenuOpen(false)
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+      }
     }
 
     document.addEventListener('mousedown', onPointer)
@@ -40,36 +70,74 @@ export default function ListColumn({
 
   return (
     <section
-      className={`list-column${isDragging ? ' list-column-dragging' : ''}`}
+      className={`list-column${isDragging ? ' list-column-dragging' : ''}${collapsed ? ' list-column-collapsed' : ''}`}
       aria-label={list.title}
       onDragOver={onDragOver}
       onDrop={(event) => onDrop(event, list.id)}
       onDragEnd={onDragEnd}
     >
       <div className="list-header">
+        {!collapsed && (
+          <button
+            type="button"
+            className="list-drag-handle"
+            draggable={draggable}
+            onDragStart={(event) => onDragStart(event, list.id)}
+            aria-label={`Drag ${list.title} to reorder`}
+            title="Drag to reorder"
+            disabled={!draggable}
+          >
+            ⠿
+          </button>
+        )}
+
+        {!collapsed && (
+          <ListTitle
+            title={list.title}
+            onSave={(title) => onRename(list, title)}
+          />
+        )}
+
+        {collapsed && (
+          <span className="collapsed-list-title" title={list.title}>
+            {list.title}
+          </span>
+        )}
+
+        <span className="list-card-count" title={`${cardCount} cards`}>
+          {cardCount}
+        </span>
+
+        {limitMessage && (
+          <button
+            type="button"
+            className="list-limit-warning"
+            aria-label={`Edit column limits: ${limitMessage}`}
+            title={limitMessage}
+            onClick={() => setLimitsOpen(true)}
+          >
+            ⚠
+          </button>
+        )}
+
         <button
           type="button"
-          className="list-drag-handle"
-          draggable={draggable}
-          onDragStart={(event) => onDragStart(event, list.id)}
-          aria-label={`Drag ${list.title} to reorder`}
-          title="Drag to reorder"
-          disabled={!draggable}
+          className="collapse-list-button"
+          aria-label={collapsed ? `Expand ${list.title}` : `Collapse ${list.title}`}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Expand' : 'Collapse'}
+          onClick={() => setCollapsed((value) => !value)}
         >
-          ⠿
+          {collapsed ? '⟩' : '⟨'}
         </button>
-
-        <ListTitle
-          title={list.title}
-          onSave={(title) => onRename(list, title)}
-        />
 
         <div className="menu-wrapper" ref={menu}>
           <button
+            type="button"
             className="icon-button"
             aria-label={`Actions for ${list.title}`}
             aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
+            onClick={() => setMenuOpen((value) => !value)}
           >
             ⋯
           </button>
@@ -79,6 +147,7 @@ export default function ListColumn({
               <p className="popover-title">List actions</p>
 
               <button
+                type="button"
                 className="menu-item"
                 role="menuitem"
                 disabled={!canMoveLeft}
@@ -91,6 +160,7 @@ export default function ListColumn({
               </button>
 
               <button
+                type="button"
                 className="menu-item"
                 role="menuitem"
                 disabled={!canMoveRight}
@@ -103,6 +173,19 @@ export default function ListColumn({
               </button>
 
               <button
+                type="button"
+                className="menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false)
+                  setLimitsOpen(true)
+                }}
+              >
+                Set column limits
+              </button>
+
+              <button
+                type="button"
                 className="menu-item danger"
                 role="menuitem"
                 onClick={() => {
@@ -117,9 +200,19 @@ export default function ListColumn({
         </div>
       </div>
 
-      <div className="list-body">
-        <ListCards listId={list.id} />
-      </div>
+      {!collapsed && (
+        <div className="list-body">
+          <ListCards listId={list.id} statuses={statuses} />
+        </div>
+      )}
+
+      {limitsOpen && (
+        <ColumnLimitDialog
+          list={list}
+          onSave={(limits) => onUpdateLimits(list, limits)}
+          onClose={() => setLimitsOpen(false)}
+        />
+      )}
     </section>
   )
 }
@@ -133,6 +226,7 @@ function ListTitle({ title, onSave }) {
     return (
       <h2 className="list-title">
         <button
+          type="button"
           className="list-title-button"
           onClick={() => {
             cancelled.current = false
@@ -160,7 +254,9 @@ function ListTitle({ title, onSave }) {
         if (!cancelled.current) void onSave(draft)
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Enter') {
+          event.currentTarget.blur()
+        }
 
         if (event.key === 'Escape') {
           cancelled.current = true

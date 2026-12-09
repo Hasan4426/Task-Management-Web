@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Avatar from '../../components/Avatar.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { navigate } from '../../router.js'
@@ -7,131 +7,351 @@ import { deleteBoard, getBoard, removeMember, updateBoard } from './boardsApi.js
 import ShareDialog from './ShareDialog.jsx'
 import BoardLists from '../lists/BoardLists.jsx'
 import { CardsProvider } from '../cards/CardsContext.jsx'
+import WorkflowEditor from './WorkflowEditor.jsx'
+
 export default function BoardPage({ boardId }) {
   const { user } = useAuth()
-  const [state, setState] = useState({ status: 'loading', board: null, members: [], error: '' })
+  const boardCanvasRef = useRef(null)
+
+  const [state, setState] = useState({
+    status: 'loading',
+    board: null,
+    members: [],
+    error: '',
+  })
+
   const [sharing, setSharing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
-    setState({ status: 'loading', board: null, members: [], error: '' })
+
+    setState({
+      status: 'loading',
+      board: null,
+      members: [],
+      error: '',
+    })
+
     getBoard(boardId, controller.signal)
-      .then(({ board, members }) => setState({ status: 'ready', board, members, error: '' }))
+      .then(({ board, members }) => {
+        setState({
+          status: 'ready',
+          board,
+          members,
+          error: '',
+        })
+      })
       .catch((failure) => {
         if (controller.signal.aborted) return
-        setState({ status: failure.status === 404 ? 'missing' : 'error', board: null, members: [], error: failure.message })
+
+        setState({
+          status: failure.status === 404 ? 'missing' : 'error',
+          board: null,
+          members: [],
+          error: failure.message,
+        })
       })
+
     return () => controller.abort()
   }, [boardId])
 
   const closeShare = useCallback(() => setSharing(false), [])
 
-  if (state.status === 'loading') return <main className="board-page board-page-empty"><p role="status">Loading board…</p></main>
+  if (state.status === 'loading') {
+    return (
+      <main className="board-page board-page-empty">
+        <p role="status">Loading board…</p>
+      </main>
+    )
+  }
+
   if (state.status !== 'ready') {
-    return <main className="board-page board-page-empty">
-      <div className="empty-card">
-        <h2>{state.status === 'missing' ? 'Board not found' : 'Something went wrong'}</h2>
-        <p>{state.status === 'missing'
-          ? 'This board may be private or deleted. If someone gave you a link, ask them to invite you.'
-          : state.error}</p>
-        <a className="button primary" href="#/">Back to boards</a>
-      </div>
-    </main>
+    return (
+      <main className="board-page board-page-empty">
+        <div className="empty-card">
+          <h2>
+            {state.status === 'missing'
+              ? 'Board not found'
+              : 'Something went wrong'}
+          </h2>
+
+          <p>
+            {state.status === 'missing'
+              ? 'This board may be private or deleted. If someone gave you a link, ask them to invite you.'
+              : state.error}
+          </p>
+
+          <a className="button primary" href="#/">
+            Back to boards
+          </a>
+        </div>
+      </main>
+    )
   }
 
   const { board } = state
+
   const members = state.members.map((member) =>
-    member.id === user.id ? { ...member, name: user.name } : member,
+    member.id === user.id
+      ? { ...member, name: user.name }
+      : member
   )
+
   const isOwner = board.role === 'owner'
 
   async function handleRename(title) {
     const trimmed = title.trim()
+
     if (!trimmed || trimmed === board.title) return
+
     const previous = board
-    setState((s) => ({ ...s, board: { ...s.board, title: trimmed } }))
+
+    setState((s) => ({
+      ...s,
+      board: {
+        ...s.board,
+        title: trimmed,
+      },
+    }))
+
     try {
-      const { board: saved } = await updateBoard(board.id, { title: trimmed })
-      setState((s) => ({ ...s, board: { ...s.board, ...saved } }))
+      const { board: saved } = await updateBoard(board.id, {
+        title: trimmed,
+      })
+
+      setState((s) => ({
+        ...s,
+        board: {
+          ...s.board,
+          ...saved,
+        },
+      }))
     } catch (failure) {
-      setState((s) => ({ ...s, board: previous }))
+      setState((s) => ({
+        ...s,
+        board: previous,
+      }))
+
       window.alert(failure.message)
     }
   }
 
   async function handleBackground(background) {
     setMenuOpen(false)
+
     try {
-      const { board: saved } = await updateBoard(board.id, { background })
-      setState((s) => ({ ...s, board: { ...s.board, ...saved } }))
-    } catch (failure) { window.alert(failure.message) }
+      const { board: saved } = await updateBoard(board.id, {
+        background,
+      })
+
+      setState((s) => ({
+        ...s,
+        board: {
+          ...s.board,
+          ...saved,
+        },
+      }))
+    } catch (failure) {
+      window.alert(failure.message)
+    }
   }
 
   async function handleDelete() {
     setMenuOpen(false)
-    if (!window.confirm(`Delete "${board.title}"? All lists, cards and comments on it will be deleted. This cannot be undone.`)) return
+
+    if (
+      !window.confirm(
+        `Delete "${board.title}"? All lists, cards and comments on it will be deleted. This cannot be undone.`
+      )
+    ) {
+      return
+    }
+
     try {
       await deleteBoard(board.id)
       navigate('/')
-    } catch (failure) { window.alert(failure.message) }
+    } catch (failure) {
+      window.alert(failure.message)
+    }
   }
 
   async function handleLeave() {
     setMenuOpen(false)
-    if (!window.confirm(`Leave "${board.title}"? You will lose access until you are invited again.`)) return
+
+    if (
+      !window.confirm(
+        `Leave "${board.title}"? You will lose access until you are invited again.`
+      )
+    ) {
+      return
+    }
+
     try {
       await removeMember(board.id, user.id)
       navigate('/')
-    } catch (failure) { window.alert(failure.message) }
+    } catch (failure) {
+      window.alert(failure.message)
+    }
   }
 
-  return <main className="board-page" style={{ background: backgroundColor(board.background) }}>
-    <div className="board-header">
-      <BoardTitle title={board.title} onSave={handleRename} />
-      <div className="board-header-right">
-        <ul className="member-stack" aria-label="Board members">
-          {members.slice(0, 5).map((member) => <li key={member.id}><Avatar name={member.name} size="sm" /></li>)}
-          {members.length > 5 && <li className="avatar avatar-sm more">+{members.length - 5}</li>}
-        </ul>
-        <button className="button header-button share-button" onClick={() => setSharing(true)}>Share</button>
-        <div className="menu-wrapper">
-          <button className="button header-button" aria-label="Board menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>⋯</button>
-          {menuOpen && <div className="popover board-menu" role="menu">
-            <p className="popover-title">Menu</p>
-            <p className="menu-label">Change background</p>
-            <div className="background-picker compact">
-              {['blue', 'orange', 'green', 'red', 'purple', 'pink', 'lime', 'sky', 'grey'].map((name) => (
-                <button key={name} className={'swatch' + (name === board.background ? ' selected' : '')}
-                  style={{ background: backgroundColor(name) }} aria-label={name} onClick={() => handleBackground(name)} />
-              ))}
-            </div>
-            <hr />
-            {isOwner
-              ? <button className="menu-item danger" role="menuitem" onClick={handleDelete}>Delete board</button>
-              : <button className="menu-item" role="menuitem" onClick={handleLeave}>Leave board</button>}
-          </div>}
+  function handleWorkflowSaved(updatedBoard) {
+    setState((current) => ({
+      ...current,
+      board: {
+        ...current.board,
+        ...updatedBoard,
+      },
+    }))
+
+    setWorkflowSettingsOpen(false)
+  }
+
+  return (
+    <main
+      className="board-page"
+      style={{ background: backgroundColor(board.background) }}
+    >
+      <div className="board-header">
+        <BoardTitle
+          title={board.title}
+          onSave={handleRename}
+        />
+
+        <div className="board-header-right">
+          <ul className="member-stack" aria-label="Board members">
+            {members.slice(0, 5).map((member) => (
+              <li key={member.id}>
+                <Avatar name={member.name} size="sm" />
+              </li>
+            ))}
+
+            {members.length > 5 && (
+              <li className="avatar avatar-sm more">
+                +{members.length - 5}
+              </li>
+            )}
+          </ul>
+
+          {/* Workflow settings: visible only to the owner of a Workflow Board */}
+          {board.boardType === 'workflow' && isOwner && (
+            <button
+              className="button header-button workflow-settings-button"
+              onClick={() => setWorkflowSettingsOpen(true)}
+            >
+              Workflow Settings
+            </button>
+          )}
+
+          <button
+            className="button header-button share-button"
+            onClick={() => setSharing(true)}
+          >
+            Share
+          </button>
+
+          <div className="menu-wrapper">
+            <button
+              className="button header-button"
+              aria-label="Board menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              ⋯
+            </button>
+
+            {menuOpen && (
+              <div className="popover board-menu" role="menu">
+                <p className="popover-title">Menu</p>
+
+                <p className="menu-label">Change background</p>
+
+                <div className="background-picker compact">
+                  {[
+                    'blue',
+                    'orange',
+                    'green',
+                    'red',
+                    'purple',
+                    'pink',
+                    'lime',
+                    'sky',
+                    'grey',
+                  ].map((name) => (
+                    <button
+                      key={name}
+                      className={
+                        'swatch' +
+                        (name === board.background ? ' selected' : '')
+                      }
+                      style={{ background: backgroundColor(name) }}
+                      aria-label={name}
+                      onClick={() => handleBackground(name)}
+                    />
+                  ))}
+                </div>
+
+                <hr />
+
+                {isOwner ? (
+                  <button
+                    className="menu-item danger"
+                    role="menuitem"
+                    onClick={handleDelete}
+                  >
+                    Delete board
+                  </button>
+                ) : (
+                  <button
+                    className="menu-item"
+                    role="menuitem"
+                    onClick={handleLeave}
+                  >
+                    Leave board
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
 
-    <div className="board-canvas">
-      <CardsProvider boardId={board.id}>
-        <BoardLists boardId={board.id} />
-      </CardsProvider>
-      
+      <div className="board-canvas" ref={boardCanvasRef}>
+        <CardsProvider boardId={board.id}>
+          <BoardLists boardId={board.id} />
+        </CardsProvider>
+      </div>
 
-    </div>
+      <BoardMiniMap scrollRef={boardCanvasRef} />
 
-    {sharing && <ShareDialog
-      board={board}
-      members={members}
-      currentUser={user}
-      onClose={closeShare}
-      onMembersChanged={(next) => setState((s) => ({ ...s, members: next }))}
-      onLeft={() => navigate('/')}
-    />}
-  </main>
+      {sharing && (
+        <ShareDialog
+          board={board}
+          members={members}
+          currentUser={user}
+          onClose={closeShare}
+          onMembersChanged={(next) =>
+            setState((s) => ({
+              ...s,
+              members: next,
+            }))
+          }
+          onLeft={() => navigate('/')}
+        />
+      )}
+
+      {/* Workflow editor */}
+      {workflowSettingsOpen && (
+        <WorkflowEditor
+          boardId={board.id}
+          board={board}
+          onClose={() => setWorkflowSettingsOpen(false)}
+          onSaved={handleWorkflowSaved}
+        />
+      )}
+    </main>
+  )
 }
 
 function BoardTitle({ title, onSave }) {
@@ -139,22 +359,163 @@ function BoardTitle({ title, onSave }) {
   const [draft, setDraft] = useState(title)
 
   if (!editing) {
-    return <h1 className="board-title">
-      <button className="board-title-button" onClick={() => { setDraft(title); setEditing(true) }}>{title}</button>
-    </h1>
+    return (
+      <h1 className="board-title">
+        <button
+          className="board-title-button"
+          onClick={() => {
+            setDraft(title)
+            setEditing(true)
+          }}
+        >
+          {title}
+        </button>
+      </h1>
+    )
   }
-  return <input
-    className="board-title-input"
-    aria-label="Board title"
-    value={draft}
-    maxLength={100}
-    autoFocus
-    onFocus={(event) => event.target.select()}
-    onChange={(event) => setDraft(event.target.value)}
-    onBlur={() => { setEditing(false); void onSave(draft) }}
-    onKeyDown={(event) => {
-      if (event.key === 'Enter') event.currentTarget.blur()
-      if (event.key === 'Escape') { setDraft(title); setEditing(false) }
-    }}
-  />
+
+  return (
+    <input
+      className="board-title-input"
+      aria-label="Board title"
+      value={draft}
+      maxLength={100}
+      autoFocus
+      onFocus={(event) => event.target.select()}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        setEditing(false)
+        void onSave(draft)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+
+        if (event.key === 'Escape') {
+          setDraft(title)
+          setEditing(false)
+        }
+      }}
+    />
+  )
+}
+
+function BoardMiniMap({ scrollRef }) {
+  const [position, setPosition] = useState(0)
+
+  const [sizes, setSizes] = useState({
+    viewport: 0,
+    content: 0,
+  })
+
+  const trackRef = useRef(null)
+  const dragging = useRef(false)
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element) return
+
+    function update() {
+      setPosition(element.scrollLeft)
+
+      setSizes({
+        viewport: element.clientWidth,
+        content: element.scrollWidth,
+      })
+    }
+
+    update()
+
+    element.addEventListener('scroll', update)
+
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+
+    return () => {
+      element.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [scrollRef])
+
+  if (sizes.content <= sizes.viewport) return null
+
+  const ratio = sizes.viewport / sizes.content
+  const thumbWidth = Math.max(20, ratio * 120)
+  const maxPosition = sizes.content - sizes.viewport
+  const thumbPosition =
+    (position / maxPosition) * (120 - thumbWidth)
+
+  function navigateTo(event) {
+    const track = trackRef.current
+    const element = scrollRef.current
+
+    if (!track || !element) return
+
+    const rect = track.getBoundingClientRect()
+    const clickPosition = event.clientX - rect.left
+    const percentage = clickPosition / rect.width
+
+    element.scrollLeft = percentage * maxPosition
+  }
+
+  function handlePointerMove(event) {
+    if (!dragging.current) return
+
+    const track = trackRef.current
+    const element = scrollRef.current
+
+    if (!track || !element) return
+
+    const rect = track.getBoundingClientRect()
+    const percentage = (event.clientX - rect.left) / rect.width
+
+    element.scrollLeft = Math.max(
+      0,
+      Math.min(maxPosition, percentage * maxPosition)
+    )
+  }
+
+  return (
+    <div className="board-mini-map">
+      <div
+        className="board-mini-map-track"
+        ref={trackRef}
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) {
+            navigateTo(event)
+          }
+        }}
+      >
+        <div className="board-mini-map-lists">
+          {Array.from({
+            length: Math.max(
+              1,
+              scrollRef.current?.children[0]?.children.length ?? 1
+            ),
+          }).map((_, index) => (
+            <span key={index} />
+          ))}
+        </div>
+
+        <div
+          className="board-mini-map-viewport"
+          style={{
+            width: `${thumbWidth}px`,
+            left: `${thumbPosition}px`,
+          }}
+          onPointerDown={(event) => {
+            event.stopPropagation()
+            dragging.current = true
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={handlePointerMove}
+          onPointerUp={() => {
+            dragging.current = false
+          }}
+          onPointerCancel={() => {
+            dragging.current = false
+          }}
+        />
+      </div>
+    </div>
+  )
 }

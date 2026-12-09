@@ -1,3 +1,5 @@
+
+import { useState, useEffect, useRef } from 'react'
 import './cards.css'
 import { useCards } from './CardsContext.jsx'
 
@@ -8,10 +10,76 @@ const PRIORITIES = ['low', 'medium', 'high']
 
 // "2026-12-01T00:00:00.000Z" -> "Dec 1, 2026"
 const formatDate = (iso) =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 
-export default function CardItem({ card }) {
+export default function CardItem({ card, statuses = [] }) {
   const { changeCard, removeCard, draggedId, setDraggedId } = useCards()
+
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [priorityOpen, setPriorityOpen] = useState(false)
+
+  const statusMenuRef = useRef(null)
+  const priorityMenuRef = useRef(null)
+
+  const currentStatus = statuses.find(
+    (status) => status.id === card.statusId
+  )
+
+  const currentPriority = card.priority || 'medium'
+
+  // Close both dropdowns when clicking outside or pressing Escape.
+  useEffect(() => {
+    if (!statusOpen && !priorityOpen) return
+
+    const handleOutsideClick = (event) => {
+      const clickedInsideStatus =
+        statusMenuRef.current?.contains(event.target)
+
+      const clickedInsidePriority =
+        priorityMenuRef.current?.contains(event.target)
+
+      if (!clickedInsideStatus && !clickedInsidePriority) {
+        setStatusOpen(false)
+        setPriorityOpen(false)
+      }
+    }
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setStatusOpen(false)
+        setPriorityOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleOutsideClick)
+    window.addEventListener('keydown', handleEscape)
+
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [statusOpen, priorityOpen])
+
+  function selectStatus(status) {
+    setStatusOpen(false)
+
+    if (status.id !== card.statusId) {
+      changeCard(card.id, { statusId: status.id })
+    }
+  }
+
+  function selectPriority(priority) {
+    setPriorityOpen(false)
+
+    if (priority !== currentPriority) {
+      changeCard(card.id, { priority })
+    }
+  }
 
   return (
     <div
@@ -26,6 +94,7 @@ export default function CardItem({ card }) {
     >
       <div className="tm-card__top">
         <p className="tm-card__title">{card.title}</p>
+
         <button
           className="tm-card__delete"
           type="button"
@@ -39,18 +108,100 @@ export default function CardItem({ card }) {
 
       <div className="tm-card__meta">
         <span className="tm-card__key">{card.key}</span>
-        {card.dueDate && <span className="tm-card__due">📅 {formatDate(card.dueDate)}</span>}
-        <select
-          className={`tm-priority tm-priority--${card.priority}`}
-          value={card.priority}
-          title="Priority"
-          aria-label={`Priority of ${card.key}`}
-          onChange={(e) => changeCard(card.id, { priority: e.target.value })}
-        >
-          {PRIORITIES.map((p) => (
-            <option key={p} value={p}>{p}</option>
-          ))}
-        </select>
+
+        {card.dueDate && (
+          <span className="tm-card__due">
+            📅 {formatDate(card.dueDate)}
+          </span>
+        )}
+
+        {/* Change card priority */}
+        <div className="tm-priority-dropdown" ref={priorityMenuRef}>
+          <button
+            type="button"
+            className={`tm-priority tm-priority--${currentPriority}`}
+            aria-haspopup="true"
+            aria-expanded={priorityOpen}
+            aria-label={`Priority of ${card.key}: ${currentPriority}`}
+            title="Priority"
+            onClick={() => {
+              setPriorityOpen((value) => !value)
+              setStatusOpen(false)
+            }}
+          >
+            {currentPriority.charAt(0).toUpperCase() +
+              currentPriority.slice(1)}
+            <span className="tm-priority-arrow">▾</span>
+          </button>
+
+          {priorityOpen && (
+            <div className="tm-priority-menu" role="menu">
+              {PRIORITIES.map((priority) => (
+                <button
+                  key={priority}
+                  type="button"
+                  role="menuitem"
+                  className={`tm-priority-option tm-priority--${priority} ${
+                    priority === currentPriority ? 'selected' : ''
+                  }`}
+                  onClick={() => selectPriority(priority)}
+                >
+                  <span>
+                    {priority.charAt(0).toUpperCase() +
+                      priority.slice(1)}
+                  </span>
+
+                  {priority === currentPriority && <span>✓</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Change card status. The backend also moves it to the matching list. */}
+        <div className="tm-status-dropdown" ref={statusMenuRef}>
+          <button
+            type="button"
+            className={`tm-status tm-status--${currentStatus?.category || 'todo'}`}
+            aria-haspopup="true"
+            aria-expanded={statusOpen}
+            onClick={() => {
+              setStatusOpen((value) => !value)
+              setPriorityOpen(false)
+            }}
+          >
+            {currentStatus?.name || 'Choose status'}
+            <span className="tm-status-arrow">▾</span>
+          </button>
+
+          {statusOpen && (
+            <div className="tm-status-menu" role="menu">
+              {statuses.map((status) => (
+                <button
+                  key={status.id}
+                  type="button"
+                  role="menuitem"
+                  className={`tm-status-option status-option--${status.category} ${
+                    status.id === card.statusId ? 'selected' : ''
+                  }`}
+                  onClick={() => selectStatus(status)}
+                >
+                  <span>{status.name}</span>
+
+                  {status.id === card.statusId && (
+                    <span className="tm-status-check">✓</span>
+                  )}
+                </button>
+              ))}
+
+              {statuses.length === 0 && (
+                <p className="tm-status-empty">
+                  No statuses available
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

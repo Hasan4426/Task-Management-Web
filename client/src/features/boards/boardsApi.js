@@ -4,6 +4,11 @@ export const listBoards = (signal) => apiRequest('/api/boards', { signal })
 export const getBoard = (boardId, signal) => apiRequest(`/api/boards/${boardId}`, { signal })
 export const createBoard = (body) => apiRequest('/api/boards', { method: 'POST', body })
 export const updateBoard = (boardId, body) => apiRequest(`/api/boards/${boardId}`, { method: 'PATCH', body })
+export const updateWorkflow = (boardId, transitions) =>
+  apiRequest(`/api/boards/${boardId}/workflow`, {
+    method: 'PATCH',
+    body: { transitions },
+  })
 export const deleteBoard = (boardId) => apiRequest(`/api/boards/${boardId}`, { method: 'DELETE' })
 
 export const listMembers = (boardId) => apiRequest(`/api/boards/${boardId}/members`)
