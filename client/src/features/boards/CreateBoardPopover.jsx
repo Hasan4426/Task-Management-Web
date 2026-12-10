@@ -5,7 +5,6 @@ import { createBoard } from './boardsApi.js'
 export default function CreateBoardPopover({ onCreated, onClose }) {
   const [title, setTitle] = useState('')
   const [background, setBackground] = useState('blue')
-  const [boardType, setBoardType] = useState('flexible')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef(null)
@@ -34,14 +33,12 @@ export default function CreateBoardPopover({ onCreated, onClose }) {
       const { board } = await createBoard({
         title: title.trim(),
         background,
-        boardType,
       })
 
       onCreated(board)
     } catch (failure) {
       setError(
         failure.fields?.title ??
-        failure.fields?.boardType ??
         failure.message
       )
       setBusy(false)
@@ -78,54 +75,6 @@ export default function CreateBoardPopover({ onCreated, onClose }) {
       </div>
 
       <form onSubmit={handleSubmit}>
-        {/* Board type */}
-        <fieldset className="board-type-picker">
-          <legend>Board type</legend>
-
-          <label
-            className={`board-type-option ${
-              boardType === 'flexible' ? 'selected' : ''
-            }`}
-          >
-            <input
-              type="radio"
-              name="boardType"
-              value="flexible"
-              checked={boardType === 'flexible'}
-              onChange={() => setBoardType('flexible')}
-            />
-
-            <div>
-              <strong>Flexible Board</strong>
-              <p>
-                Move cards freely between any lists.
-              </p>
-            </div>
-          </label>
-
-          <label
-            className={`board-type-option ${
-              boardType === 'workflow' ? 'selected' : ''
-            }`}
-          >
-            <input
-              type="radio"
-              name="boardType"
-              value="workflow"
-              checked={boardType === 'workflow'}
-              onChange={() => setBoardType('workflow')}
-            />
-
-            <div>
-              <strong>Workflow Board</strong>
-              <p>
-                Control how cards move between lists using
-                configurable transitions.
-              </p>
-            </div>
-          </label>
-        </fieldset>
-
         {/* Background */}
         <fieldset className="background-picker">
           <legend>Background</legend>

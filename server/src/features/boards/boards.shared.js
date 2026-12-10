@@ -1,33 +1,58 @@
 import { ApiError } from '../../errors.js'
 import { publicProjection, publicUser } from '../auth/auth.user.js'
 
-export const BACKGROUNDS = ['blue', 'orange', 'green', 'red', 'purple', 'pink', 'lime', 'sky', 'grey']
-export const BOARD_TYPES = ['flexible', 'workflow']
+export const BACKGROUNDS = [
+  'blue',
+  'orange',
+  'green',
+  'red',
+  'purple',
+  'pink',
+  'lime',
+  'sky',
+  'grey',
+]
+
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_TITLE_LENGTH = 100
 
-export const BOARD_CHILD_COLLECTIONS = ['boardMembers', 'boardInvitations', 'lists', 'cards', 'labels', 'comments']
+export const BOARD_CHILD_COLLECTIONS = [
+  'boardMembers',
+  'boardInvitations',
+  'lists',
+  'cards',
+  'labels',
+  'comments',
+]
 
 export function requireObject(body, allowed) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Send a JSON object.')
   }
+
   if (Object.keys(body).some((key) => !allowed.includes(key))) {
-    throw new ApiError(400, 'VALIDATION_ERROR', 'The request contains unexpected fields.')
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'The request contains unexpected fields.'
+    )
   }
 }
 
 export function boardInput(body, { partial }) {
-  requireObject(body, partial
-    ? ['title', 'background']
-    : ['title', 'background', 'boardType']
+  requireObject(
+    body,
+    partial
+      ? ['title', 'background']
+      : ['title', 'background']
   )
 
   const fields = {}
   const result = {}
 
   if (body.title !== undefined || !partial) {
-    const title = typeof body.title === 'string' ? body.title.trim() : ''
+    const title =
+      typeof body.title === 'string' ? body.title.trim() : ''
 
     if (!title || [...title].length > MAX_TITLE_LENGTH) {
       fields.title = `Enter a board title of 1 to ${MAX_TITLE_LENGTH} characters.`
@@ -44,18 +69,6 @@ export function boardInput(body, { partial }) {
     }
   } else if (!partial) {
     result.background = BACKGROUNDS[0]
-  }
-
-  // Board type is selected when creating the board.
-  // Existing boards without a type are treated as flexible.
-  if (!partial) {
-    const boardType = body.boardType ?? 'flexible'
-
-    if (!BOARD_TYPES.includes(boardType)) {
-      fields.boardType = 'Choose Flexible Board or Workflow Board.'
-    } else {
-      result.boardType = boardType
-    }
   }
 
   if (Object.keys(fields).length) {
@@ -83,9 +96,10 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export function invitationInput(body) {
   requireObject(body, ['email'])
 
-  const email = typeof body.email === 'string'
-    ? body.email.trim().toLowerCase()
-    : ''
+  const email =
+    typeof body.email === 'string'
+      ? body.email.trim().toLowerCase()
+      : ''
 
   if (email.length > 254 || !emailPattern.test(email)) {
     throw new ApiError(
@@ -105,11 +119,12 @@ export function publicBoard(board, { role, memberCount } = {}) {
     title: board.title,
     background: board.background,
 
-    // Backward compatibility with boards created before board types existed.
-    boardType: board.boardType ?? 'flexible',
+    // Workflow enforcement is disabled by default.
+    workflowEnabled: board.workflowEnabled ?? false,
 
-    // Workflow transitions will be added in the workflow configuration step.
-    workflowTransitions: board.workflowTransitions ?? [],
+    // Configured transitions are preserved even when enforcement is disabled.
+    // inside publicBoard, replace the workflowTransitions line:
+    workflowTransitions: (board.workflowTransitions ?? []).map(normalizeTransition).filter(Boolean),
 
     ownerId: board.ownerId.toHexString(),
     createdAt: board.createdAt.toISOString(),
@@ -138,12 +153,10 @@ export async function loadMembers(database, boardId) {
     .sort({ joinedAt: 1 })
     .toArray()
 
-  const users = await database.users
-    .find(
-      { _id: { $in: memberships.map((m) => m.userId) } },
-      { projection: publicProjection }
-    )
-    .toArray()
+  const users = await database.users.find(
+    { _id: { $in: memberships.map((m) => m.userId) } },
+    { projection: publicProjection }
+  ).toArray()
 
   const usersById = new Map(
     users.map((user) => [user._id.toHexString(), user])
@@ -156,5 +169,25 @@ export async function loadMembers(database, boardId) {
       role: m.role,
       joinedAt: m.joinedAt.toISOString(),
     }))
-    .sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : 0))
+    .sort((a, b) =>
+      a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : 0
+    )
+}
+export function normalizeTransition(t) {
+  if (!t || typeof t !== 'object') return null
+  const fromStatusIds = Array.isArray(t.fromStatusIds)
+    ? t.fromStatusIds
+    : t.fromStatusId !== undefined
+      ? [t.fromStatusId]
+      : []
+  if (!t.toStatusId || fromStatusIds.length === 0) return null
+  return {
+    id:
+      typeof t.id === 'string' && t.id
+        ? t.id
+        : `legacy-${fromStatusIds.join('_')}-${t.toStatusId}`,
+    name: typeof t.name === 'string' ? t.name : '',
+    fromStatusIds,
+    toStatusId: t.toStatusId,
+  }
 }

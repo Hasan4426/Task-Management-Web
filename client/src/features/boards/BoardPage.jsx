@@ -23,6 +23,8 @@ export default function BoardPage({ boardId }) {
   const [sharing, setSharing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false)
+  const [listsVersion, setListsVersion] = useState(0)
+
 
   useEffect(() => {
     const controller = new AbortController()
@@ -234,8 +236,8 @@ export default function BoardPage({ boardId }) {
             )}
           </ul>
 
-          {/* Workflow settings: visible only to the owner of a Workflow Board */}
-          {board.boardType === 'workflow' && isOwner && (
+          {/* Workflow settings: visible only to the board owner */}
+          {isOwner && (
             <button
               className="button header-button workflow-settings-button"
               onClick={() => setWorkflowSettingsOpen(true)}
@@ -319,8 +321,9 @@ export default function BoardPage({ boardId }) {
 
       <div className="board-canvas" ref={boardCanvasRef}>
         <CardsProvider boardId={board.id}>
-          <BoardLists boardId={board.id} />
+          <BoardLists key={listsVersion} boardId={board.id} />
         </CardsProvider>
+        
       </div>
 
       <BoardMiniMap scrollRef={boardCanvasRef} />
@@ -341,15 +344,17 @@ export default function BoardPage({ boardId }) {
         />
       )}
 
-      {/* Workflow editor */}
-      {workflowSettingsOpen && (
-        <WorkflowEditor
-          boardId={board.id}
-          board={board}
-          onClose={() => setWorkflowSettingsOpen(false)}
-          onSaved={handleWorkflowSaved}
-        />
-      )}
+{/* Workflow editor */}
+    {workflowSettingsOpen && isOwner && (
+      <WorkflowEditor
+        boardId={board.id}
+        board={board}
+        boardColor={backgroundColor(board.background)}
+        onClose={() => setWorkflowSettingsOpen(false)}
+        onSaved={handleWorkflowSaved}
+        onListsChanged={() => setListsVersion((v) => v + 1)}
+      />
+    )}
     </main>
   )
 }

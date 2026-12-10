@@ -24,7 +24,7 @@ export function createBoardsRouter({ database, requireAuth }) {
   const owner = [...member, requireBoardOwner]
 
   router.post('/', requireAuth, requireJson, readJson, async (req, res) => {
-    const { title, background, boardType } = boardInput(req.body, { partial: false })
+    const { title, background } = boardInput(req.body, { partial: false })
     const now = new Date()
     const ownerId = new ObjectId(req.user.id)
 
@@ -32,7 +32,7 @@ export function createBoardsRouter({ database, requireAuth }) {
       _id: new ObjectId(),
       title,
       background,
-      boardType,
+      workflowEnabled: false,
       workflowTransitions: [],
       ownerId,
       createdAt: now,
@@ -90,107 +90,77 @@ export function createBoardsRouter({ database, requireAuth }) {
   })
 
 router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res) => {
-  requireObject(req.body, ['transitions'])
+  requireObject(req.body, ['workflowEnabled', 'transitions'])
+  const { workflowEnabled, transitions } = req.body
 
-  if (req.board.boardType !== 'workflow') {
-    throw new ApiError(
-      400,
-      'INVALID_BOARD_TYPE',
-      'Workflow transitions can only be configured on Workflow Boards.'
-    )
-  }
+  const bad = (message) => new ApiError(400, 'VALIDATION_ERROR', message)
+  const ANY_STATUS = 'any'
+  const validId = (id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)
 
-  const { transitions } = req.body
+  if (typeof workflowEnabled !== 'boolean') throw bad('workflowEnabled must be true or false.')
+  if (!Array.isArray(transitions) || transitions.length > 500) throw bad('Transitions must be an array.')
 
-  if (!Array.isArray(transitions)) {
-    throw new ApiError(
-      400,
-      'VALIDATION_ERROR',
-      'Transitions must be an array.'
-    )
-  }
-
-  const validId = (id) =>
-    typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)
-
-  const seen = new Set()
-
-  for (const transition of transitions) {
+  const usedIds = new Set()
+  const cleaned = transitions.map((raw) => {
     if (
-      !transition ||
-      typeof transition !== 'object' ||
-      Array.isArray(transition) ||
-      Object.keys(transition).some(
-        (key) => !['fromListId', 'toListId'].includes(key)
-      ) ||
-      !validId(transition.fromListId) ||
-      !validId(transition.toListId) ||
-      transition.fromListId === transition.toListId
+      !raw || typeof raw !== 'object' || Array.isArray(raw) ||
+      Object.keys(raw).some((k) => !['id', 'name', 'fromStatusIds', 'toStatusId'].includes(k))
     ) {
-      throw new ApiError(
-        400,
-        'VALIDATION_ERROR',
-        'Each transition must contain valid, different source and destination list IDs.'
-      )
+      throw bad('Each transition must have a name, source statuses and a destination status.')
     }
 
-    const key = `${transition.fromListId}:${transition.toListId}`
+    const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+    if (!name || [...name].length > 60) throw bad('Each transition needs a name of 1 to 60 characters.')
 
-    if (seen.has(key)) {
-      throw new ApiError(
-        400,
-        'VALIDATION_ERROR',
-        'Duplicate transitions are not allowed.'
-      )
+    const from = raw.fromStatusIds
+    if (
+      !Array.isArray(from) || from.length === 0 || from.length > 100 ||
+      new Set(from).size !== from.length ||
+      from.some((f) => f !== ANY_STATUS && !validId(f))
+    ) {
+      throw bad('Each transition needs valid source statuses.')
+    }
+    if (from.includes(ANY_STATUS) && from.length > 1) {
+      throw bad('"Any status" cannot be combined with other source statuses.')
+    }
+    if (!validId(raw.toStatusId) || from.includes(raw.toStatusId)) {
+      throw bad('Each transition needs a valid destination that is not one of its sources.')
     }
 
-    seen.add(key)
-  }
+    let id = raw.id
+    if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) || usedIds.has(id)) {
+      id = new ObjectId().toHexString()
+    }
+    usedIds.add(id)
 
-  const listIds = [
+    return { id, name, fromStatusIds: from, toStatusId: raw.toStatusId }
+  })
+
+  const statusIds = [
     ...new Set(
-      transitions.flatMap((transition) => [
-        transition.fromListId,
-        transition.toListId,
-      ])
+      cleaned.flatMap((t) => [...t.fromStatusIds.filter((f) => f !== ANY_STATUS), t.toStatusId])
     ),
   ].map((id) => new ObjectId(id))
 
-  const existingLists = await database.lists.find({
-    boardId: req.board._id,
-    _id: { $in: listIds },
-  }).project({ _id: 1 }).toArray()
-
-  if (existingLists.length !== listIds.length) {
-    throw new ApiError(
-      400,
-      'VALIDATION_ERROR',
-      'All transition lists must belong to this board.'
-    )
+  const existingLists = await database.lists
+    .find({ boardId: req.board._id, statusId: { $in: statusIds } })
+    .project({ statusId: 1 })
+    .toArray()
+  const existing = new Set(existingLists.map((l) => l.statusId.toHexString()))
+  if (statusIds.some((id) => !existing.has(id.toHexString()))) {
+    throw bad('All transition statuses must be assigned to lists on this board.')
   }
 
   const board = await boards.findOneAndUpdate(
     { _id: req.board._id },
-    {
-      $set: {
-        workflowTransitions: transitions,
-        updatedAt: new Date(),
-      },
-    },
+    { $set: { workflowEnabled, workflowTransitions: cleaned, updatedAt: new Date() } },
     { returnDocument: 'after' }
   )
-
   if (!board) {
-    throw new ApiError(
-      404,
-      'BOARD_NOT_FOUND',
-      'This board does not exist or you do not have access to it.'
-    )
+    throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
   }
 
-  res.json({
-    board: publicBoard(board, { role: req.membership.role }),
-  })
+  res.json({ board: publicBoard(board, { role: req.membership.role }) })
 })
 
   router.patch('/:boardId', member, requireJson, readJson, async (req, res) => {
