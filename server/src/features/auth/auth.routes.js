@@ -1,6 +1,7 @@
 import { Router, json } from 'express'
 import { rateLimit } from 'express-rate-limit'
-import { MongoServerError, ObjectId } from 'mongodb'
+import { ObjectId } from 'mongodb'
+import { User } from '../../models/User.js'
 import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../config.js'
 import { ApiError, logFailure, sendError } from '../../errors.js'
 import { requireAuth } from '../../middleware/auth.js'
@@ -86,16 +87,15 @@ function authRateLimit(limit, identifier) {
 
 export function createAuthRouter({ database, config, loadSession, logger }) {
   const router = Router()
-  const { users } = database
 
   // Login and registration are rate-limited before loading sessions or parsing bodies.
   router.post('/register', authRateLimit(5, 'registration'), requireJson, readJson, loadSession, async (req, res) => {
     const { name, email, password } = credentials(req.body, true)
     const user = { _id: new ObjectId(), name, email, passwordHash: await hashPassword(password), createdAt: new Date() }
     try {
-      await users.insertOne(user)
+      await User.create(user)
     } catch (error) {
-      if (error instanceof MongoServerError && error.code === 11000 && error.keyPattern?.email === 1) {
+      if (error.code === 11000 && error.keyPattern?.email === 1) {
         throw new ApiError(409, 'EMAIL_IN_USE', 'An account with this email already exists.')
       }
       throw error
@@ -111,7 +111,7 @@ export function createAuthRouter({ database, config, loadSession, logger }) {
 
   router.post('/login', authRateLimit(10, 'login'), requireJson, readJson, loadSession, async (req, res) => {
     const { email, password } = credentials(req.body, false)
-    const user = await users.findOne({ email })
+    const user = await User.findOne({ email }).lean()
     if (!(await verifyPassword(password, user?.passwordHash))) {
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
     }
@@ -128,11 +128,11 @@ export function createAuthRouter({ database, config, loadSession, logger }) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'Check the submitted fields.', { name: invalidName })
     }
 
-    const user = await users.findOneAndUpdate(
+    const user = await User.findOneAndUpdate(
       { _id: new ObjectId(req.session.userId) },
       { $set: { name } },
-      { projection: publicProjection, returnDocument: 'after' },
-    )
+      { new: true },
+    ).select(publicProjection).lean()
     if (!user) {
       throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in to continue.')
     }

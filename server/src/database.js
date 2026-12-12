@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import { MongoClient } from 'mongodb'
 
 export async function connectDatabase(config) {
@@ -8,6 +9,7 @@ export async function connectDatabase(config) {
   })
   try {
     await client.connect()
+    await mongoose.connect(config.mongodbUri, {dbName: config.mongodbDb,serverSelectionTimeoutMS: 3000,})
     const db = client.db(config.mongodbDb)
     const users = db.collection('users')
     await users.createIndex({ email: 1 }, { unique: true })
@@ -58,6 +60,7 @@ for (const status of builtInStatuses) {
     return { client, db, users, boards, boardMembers, boardInvitations, lists, statuses}
   } catch (error) {
     await client.close().catch(() => {})
+    await mongoose.disconnect().catch(() => {})
     throw error
   }
 }

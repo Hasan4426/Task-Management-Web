@@ -1,5 +1,8 @@
 import { Router } from 'express'
 import { ObjectId } from 'mongodb'
+import { Card } from '../../models/Card.js'
+import { Board } from '../../models/Board.js'
+import { List } from '../../models/List.js'
 import { ApiError } from '../../errors.js'
 import { parseObjectId, requireBoardMember } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
@@ -56,14 +59,12 @@ function cardFieldsError(fields) {
 
 export function createCardsRouter({ database, requireAuth }) {
   const router = Router({ mergeParams: true })
-  const { db, boards, lists } = database
-  const cards = db.collection('cards')
   const member = [...requireAuth, requireBoardMember]
 
   // The list must exist and belong to this board.
   async function findList(rawListId, boardId) {
     const listId = parseObjectId(rawListId, listNotFound())
-    const list = await lists.findOne({ _id: listId, boardId })
+    const list = await List.findOne({ _id: listId, boardId }).lean()
 
     if (!list) throw listNotFound()
 
@@ -82,10 +83,10 @@ export function createCardsRouter({ database, requireAuth }) {
 
     const statusId = new ObjectId(rawStatusId)
 
-    const list = await lists.findOne({
+    const list = await List.findOne({
       boardId,
       statusId,
-    })
+    }).lean()
 
     if (!list) {
       throw badRequest('This status is not assigned to a list on this board')
@@ -97,10 +98,10 @@ export function createCardsRouter({ database, requireAuth }) {
   // ---------- GET all cards in a board ----------
 
   router.get('/', member, async (req, res) => {
-    const found = await cards
+    const found = await Card
       .find({ boardId: req.board._id })
       .sort({ createdAt: 1 })
-      .toArray()
+      .lean()
 
     res.json({ cards: found.map(publicCard) })
   })
@@ -129,10 +130,10 @@ export function createCardsRouter({ database, requireAuth }) {
 
       const parentId = parseObjectId(body.parentId, parentNotFound())
 
-      parentCard = await cards.findOne({
+      parentCard = await Card.findOne({
         _id: parentId,
         boardId: board._id,
-      })
+      }).lean()
 
       if (!parentCard) throw parentNotFound()
 
@@ -142,11 +143,11 @@ export function createCardsRouter({ database, requireAuth }) {
     }
 
     // Atomically take the next card number.
-    const updated = await boards.findOneAndUpdate(
+    const updated = await Board.findOneAndUpdate(
       { _id: board._id },
       { $inc: { cardCounter: 1 } },
-      { returnDocument: 'after' },
-    )
+      { new: true },
+    ).lean()
 
     const prefix =
       updated.key ||
@@ -175,7 +176,7 @@ export function createCardsRouter({ database, requireAuth }) {
       updatedAt: now,
     }
 
-    await cards.insertOne(card)
+    await Card.create(card)
 
     res.status(201).json({ card: publicCard(card) })
   })
@@ -253,10 +254,10 @@ export function createCardsRouter({ database, requireAuth }) {
       destinationStatusId &&
       req.board.workflowEnabled === true
     ) {
-      const currentCard = await cards.findOne({
+      const currentCard = await Card.findOne({
         _id: cardId,
         boardId: req.board._id,
-      })
+      }).lean()
 
       if (!currentCard) throw cardNotFound()
 
@@ -278,11 +279,11 @@ export function createCardsRouter({ database, requireAuth }) {
       }
     }
 
-    const card = await cards.findOneAndUpdate(
+    const card = await Card.findOneAndUpdate(
       { _id: cardId, boardId: req.board._id },
       { $set: { ...updates, updatedAt: new Date() } },
-      { returnDocument: 'after' },
-    )
+      { new: true },
+    ).lean()
 
     if (!card) throw cardNotFound()
 
@@ -294,14 +295,14 @@ export function createCardsRouter({ database, requireAuth }) {
   router.delete('/:cardId', member, async (req, res) => {
     const cardId = parseObjectId(req.params.cardId, cardNotFound())
 
-    const card = await cards.findOneAndDelete({
+    const card = await Card.findOneAndDelete({
       _id: cardId,
       boardId: req.board._id,
-    })
+    }).lean()
 
     if (!card) throw cardNotFound()
 
-    await cards.deleteMany({ parentId: card._id })
+    await Card.deleteMany({ parentId: card._id })
 
     res.status(204).end()
   })

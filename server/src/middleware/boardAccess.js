@@ -1,4 +1,6 @@
 import { ObjectId } from 'mongodb'
+import { Board } from '../models/Board.js'
+import { BoardMember } from '../models/BoardMember.js'
 import { ApiError } from '../errors.js'
 
 export function parseObjectId(value, error) {
@@ -11,13 +13,12 @@ function boardNotFound() {
 }
 
 export async function requireBoardMember(req, _res, next) {
-  const { boards, boardMembers } = req.app.locals.database
   const boardId = parseObjectId(req.params.boardId, boardNotFound())
   const userId = new ObjectId(req.user.id)
 
   const [board, membership] = await Promise.all([
-    boards.findOne({ _id: boardId }),
-    boardMembers.findOne({ boardId, userId }),
+    Board.findOne({ _id: boardId }).lean(),
+    BoardMember.findOne({ boardId, userId }).lean(),
   ])
   if (!board || !membership) throw boardNotFound()
 

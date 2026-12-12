@@ -1,3 +1,5 @@
+import { User } from '../../models/User.js'
+import { BoardMember } from '../../models/BoardMember.js'
 import { ApiError } from '../../errors.js'
 import { publicProjection, publicUser } from '../auth/auth.user.js'
 
@@ -148,15 +150,14 @@ export function publicInvitation(invitation, extra = {}) {
 }
 
 export async function loadMembers(database, boardId) {
-  const memberships = await database.boardMembers
+  const memberships = await BoardMember
     .find({ boardId })
     .sort({ joinedAt: 1 })
-    .toArray()
+    .lean()
 
-  const users = await database.users.find(
-    { _id: { $in: memberships.map((m) => m.userId) } },
-    { projection: publicProjection }
-  ).toArray()
+  const users = await User.find(
+    { _id: { $in: memberships.map((m) => m.userId) } }
+  ).select(publicProjection).lean()
 
   const usersById = new Map(
     users.map((user) => [user._id.toHexString(), user])

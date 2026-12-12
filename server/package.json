@@ -19,7 +19,8 @@
     "express-rate-limit": "8.7.5",
     "express-session": "1.19.0",
     "helmet": "8.3.0",
-    "mongodb": "7.9.1"
+    "mongodb": "7.9.1",
+    "mongoose": "9.13.4"
   },
   "devDependencies": {
     "supertest": "7.3.2"

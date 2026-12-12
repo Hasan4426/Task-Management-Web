@@ -1,5 +1,8 @@
 import { Router } from 'express'
 import { ObjectId } from 'mongodb'
+import { Board } from '../../models/Board.js'
+import { BoardMember } from '../../models/BoardMember.js'
+import { List } from '../../models/List.js'
 import { ApiError } from '../../errors.js'
 import { requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
@@ -19,7 +22,7 @@ function pagination(query) {
 
 export function createBoardsRouter({ database, requireAuth }) {
   const router = Router()
-  const { db, boards, boardMembers } = database
+  const { db } = database
   const member = [...requireAuth, requireBoardMember]
   const owner = [...member, requireBoardOwner]
 
@@ -39,11 +42,11 @@ export function createBoardsRouter({ database, requireAuth }) {
       updatedAt: now,
     }
 
-    await boards.insertOne(board)
+    await Board.create(board)
     try {
-      await boardMembers.insertOne({ boardId: board._id, userId: ownerId, role: 'owner', joinedAt: now })
+      await BoardMember.create({ boardId: board._id, userId: ownerId, role: 'owner', joinedAt: now })
     } catch (error) {
-      await boards.deleteOne({ _id: board._id }).catch(() => {})
+      await Board.deleteOne({ _id: board._id }).catch(() => {})
       throw error
     }
     res.status(201).json({ board: publicBoard(board, { role: 'owner', memberCount: 1 }) })
@@ -53,21 +56,21 @@ export function createBoardsRouter({ database, requireAuth }) {
     const { page, limit } = pagination(req.query)
     const userId = new ObjectId(req.user.id)
 
-    const memberships = await boardMembers.find({ userId })
+    const memberships = await BoardMember.find({ userId })
       .sort({ joinedAt: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit + 1)
-      .toArray()
+      .lean()
     const hasMore = memberships.length > limit
     const pageMemberships = memberships.slice(0, limit)
     const boardIds = pageMemberships.map((m) => m.boardId)
 
     const [boardDocs, counts] = await Promise.all([
-      boards.find({ _id: { $in: boardIds } }).toArray(),
-      boardMembers.aggregate([
+      Board.find({ _id: { $in: boardIds } }).lean(),
+      BoardMember.aggregate([
         { $match: { boardId: { $in: boardIds } } },
         { $group: { _id: '$boardId', count: { $sum: 1 } } },
-      ]).toArray(),
+      ]),
     ])
     const boardsById = new Map(boardDocs.map((b) => [b._id.toHexString(), b]))
     const countsById = new Map(counts.map((c) => [c._id.toHexString(), c.count]))
@@ -142,20 +145,20 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
     ),
   ].map((id) => new ObjectId(id))
 
-  const existingLists = await database.lists
+  const existingLists = await List
     .find({ boardId: req.board._id, statusId: { $in: statusIds } })
-    .project({ statusId: 1 })
-    .toArray()
+    .select({ statusId: 1 })
+    .lean()
   const existing = new Set(existingLists.map((l) => l.statusId.toHexString()))
   if (statusIds.some((id) => !existing.has(id.toHexString()))) {
     throw bad('All transition statuses must be assigned to lists on this board.')
   }
 
-  const board = await boards.findOneAndUpdate(
+  const board = await Board.findOneAndUpdate(
     { _id: req.board._id },
     { $set: { workflowEnabled, workflowTransitions: cleaned, updatedAt: new Date() } },
-    { returnDocument: 'after' }
-  )
+    { new: true }
+  ).lean()
   if (!board) {
     throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
   }
@@ -165,18 +168,18 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
 
   router.patch('/:boardId', member, requireJson, readJson, async (req, res) => {
     const changes = boardInput(req.body, { partial: true })
-    const board = await boards.findOneAndUpdate(
+    const board = await Board.findOneAndUpdate(
       { _id: req.board._id },
       { $set: { ...changes, updatedAt: new Date() } },
-      { returnDocument: 'after' },
-    )
+      { new: true },
+    ).lean()
     if (!board) throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
     res.json({ board: publicBoard(board, { role: req.membership.role }) })
   })
 
   router.delete('/:boardId', owner, async (req, res) => {
     const boardId = req.board._id
-    await boards.deleteOne({ _id: boardId })
+    await Board.deleteOne({ _id: boardId })
     await Promise.all(BOARD_CHILD_COLLECTIONS.map((name) => db.collection(name).deleteMany({ boardId })))
     res.status(204).end()
   })

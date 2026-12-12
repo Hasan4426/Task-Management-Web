@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { ObjectId } from 'mongodb'
+import { Status } from '../../models/Status.js'
 import { ApiError } from '../../errors.js'
 import { requireBoardMember } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
@@ -19,19 +20,18 @@ function publicStatus(status) {
 export function createStatusesRouter({ database, requireAuth }) {
   const router = Router({ mergeParams: true })
 
-  const { statuses } = database
   const member = [...requireAuth, requireBoardMember]
 
   // GET ALL AVAILABLE STATUSES
   router.get('/', member, async (req, res) => {
     const userId = new ObjectId(req.user.id)
 
-    const foundStatuses = await statuses.find({
+    const foundStatuses = await Status.find({
       $or: [
         { scope: 'system' },
         { scope: 'user', userId },
       ],
-    }).sort({ name: 1 }).toArray()
+    }).sort({ name: 1 }).lean()
 
     res.json({
       statuses: foundStatuses.map(publicStatus),
@@ -70,7 +70,7 @@ export function createStatusesRouter({ database, requireAuth }) {
 
     // Prevent duplicate names among system statuses
     // and this user's custom statuses.
-    const existingStatus = await statuses.findOne({
+    const existingStatus = await Status.findOne({
       normalizedName,
       $or: [
         { scope: 'system' },
@@ -99,7 +99,7 @@ export function createStatusesRouter({ database, requireAuth }) {
       updatedAt: now,
     }
 
-    await statuses.insertOne(newStatus)
+    await Status.create(newStatus)
 
     res.status(201).json({
       status: publicStatus(newStatus),
