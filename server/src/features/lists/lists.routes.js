@@ -6,7 +6,7 @@ import { ApiError } from '../../errors.js'
 import { parseObjectId, requireBoardMember } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { MAX_LISTS_PER_BOARD, listInput, publicList } from './lists.shared.js'
-import { MAX_TITLE_LENGTH } from '../boards/boards.shared.js'
+import { MAX_TITLE_LENGTH, requireObject } from '../boards/boards.shared.js'
 import { List } from '../../models/List.js' // Mongoose model
 
 function listNotFound() { //for reusability
@@ -222,6 +222,7 @@ export function createListsRouter({ database, requireAuth }) {
 
   // 5. RENAME LIST
   router.patch('/:listId', member, requireJson, readJson, async (req, res) => {
+    requireObject(req.body, ['title'])
     const title = typeof req.body?.title === 'string'
       ? req.body.title.trim()
       : ''

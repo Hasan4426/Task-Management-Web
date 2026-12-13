@@ -19,10 +19,13 @@ const config = loadConfig({
 })
 let database
 let app
+let statusIds
 
 before(async () => {
   database = await connectDatabase(config)
   app = createApp({ config, database, logger: { error() {} }, registerRoutes })
+  const statuses = await database.statuses.find({ scope: 'system' }).toArray()
+  statusIds = Object.fromEntries(statuses.map(({ key, _id }) => [key, _id.toHexString()]))
 })
 
 after(async () => {
@@ -66,15 +69,15 @@ async function newBoard(owner, title = 'Team board') {
   return (await owner.post('/api/boards', { title }).expect(201)).body.board
 }
 
-async function newList(user, board, title) {
-  return (await user.post(`/api/boards/${board.id}/lists`, { title }).expect(201)).body.list
+async function newList(user, board, title, statusKey = 'todo') {
+  return (await user.post(`/api/boards/${board.id}/lists`, { title, statusId: statusIds[statusKey] }).expect(201)).body.list
 }
 
 // Cards belong to another feature; tests insert the minimum shape this feature relies on.
 const cardsCollection = () => database.db.collection('cards')
 async function insertCards(board, list, count) {
   const docs = Array.from({ length: count }, () => ({
-    _id: new ObjectId(), boardId: new ObjectId(board.id), listId: new ObjectId(list.id),
+    _id: new ObjectId(), boardId: new ObjectId(board.id), listId: new ObjectId(list.id), statusId: new ObjectId(list.statusId),
   }))
   await cardsCollection().insertMany(docs)
   return docs.map((doc) => doc._id)
@@ -92,12 +95,13 @@ test('creates lists at the end of the board and retrieves them in order', async 
   const board = await newBoard(owner)
   const other = await newBoard(owner, 'Other board')
 
-  const first = await owner.post(`/api/boards/${board.id}/lists`, { title: '  To Do  ' }).expect(201)
-  assert.equal(first.body.list.title, 'To Do')
-  assert.equal(first.body.list.boardId, board.id)
-  assert.equal(first.body.list.position, 0)
-  await newList(owner, board, 'Doing')
-  await newList(owner, board, 'Done')
+  const first = await newList(owner, board, '  To Do  ')
+  assert.equal(first.title, 'To Do')
+  assert.equal(first.boardId, board.id)
+  assert.equal(first.statusId, statusIds.todo)
+  assert.equal(first.position, 0)
+  await newList(owner, board, 'Doing', 'inprogress')
+  await newList(owner, board, 'Done', 'done')
   await newList(owner, other, 'Elsewhere')
 
   const listed = await owner.get(`/api/boards/${board.id}/lists`).expect(200)
@@ -118,14 +122,19 @@ test('validates list input', async () => {
   const list = await newList(owner, board, 'Valid')
 
   for (const body of [{}, { title: '' }, { title: '   ' }, { title: 42 }, { title: 'x'.repeat(101) }]) {
-    const response = await owner.post(path, body)
+    const response = await owner.post(path, { ...body, statusId: statusIds.done })
     errorCode(response, 400, 'VALIDATION_ERROR')
     assert.ok(response.body.error.fields.title)
     errorCode(await owner.patch(`${path}/${list.id}`, body), 400, 'VALIDATION_ERROR')
   }
-  errorCode(await owner.post(path, { title: 'ok', position: 5 }), 400, 'VALIDATION_ERROR')
+  errorCode(await owner.post(path, { title: 'ok', statusId: statusIds.done, position: 5 }), 400, 'VALIDATION_ERROR')
   errorCode(await owner.patch(`${path}/${list.id}`, { title: 'ok', boardId: board.id }), 400, 'VALIDATION_ERROR')
-  assert.equal((await owner.post(path, { title: 'x'.repeat(100) })).status, 201)
+  const missingStatus = await owner.post(path, { title: 'No status' })
+  errorCode(missingStatus, 400, 'VALIDATION_ERROR')
+  assert.ok(missingStatus.body.error.fields.statusId)
+  errorCode(await owner.post(path, { title: 'Unknown status', statusId: new ObjectId().toHexString() }), 400, 'INVALID_STATUS')
+  errorCode(await owner.post(path, { title: 'Duplicate status', statusId: list.statusId }), 409, 'STATUS_ALREADY_ASSIGNED')
+  await newList(owner, board, 'x'.repeat(100), 'done')
 })
 
 test('a board holds a limited number of lists', async () => {
@@ -135,7 +144,7 @@ test('a board holds a limited number of lists', async () => {
   await database.lists.insertMany(Array.from({ length: MAX_LISTS_PER_BOARD }, (_, position) => ({
     _id: new ObjectId(), boardId: new ObjectId(board.id), title: `L${position}`, position, createdAt: now, updatedAt: now,
   })))
-  errorCode(await owner.post(`/api/boards/${board.id}/lists`, { title: 'One too many' }), 409, 'LIST_LIMIT_REACHED')
+  errorCode(await owner.post(`/api/boards/${board.id}/lists`, { title: 'One too many', statusId: statusIds.todo }), 409, 'LIST_LIMIT_REACHED')
 })
 
 test('outsiders cannot see or change lists; members can', async () => {
@@ -144,20 +153,20 @@ test('outsiders cannot see or change lists; members can', async () => {
   const outsider = await newUser('Outsider')
   const board = await newBoard(owner)
   const list = await newList(owner, board, 'Private')
-  const spare = await newList(owner, board, 'Spare')
+  const spare = await newList(owner, board, 'Spare', 'inprogress')
   const path = `/api/boards/${board.id}/lists`
 
   errorCode(await outsider.get(path), 404, 'BOARD_NOT_FOUND')
-  errorCode(await outsider.post(path, { title: 'Hacked' }), 404, 'BOARD_NOT_FOUND')
+  errorCode(await outsider.post(path, { title: 'Hacked', statusId: statusIds.done }), 404, 'BOARD_NOT_FOUND')
   errorCode(await outsider.patch(`${path}/${list.id}`, { title: 'Hacked' }), 404, 'BOARD_NOT_FOUND')
   errorCode(await outsider.delete(`${path}/${list.id}?moveCardsTo=${spare.id}`), 404, 'BOARD_NOT_FOUND')
   errorCode(await outsider.get('/api/boards/not-an-id/lists'), 404, 'BOARD_NOT_FOUND')
 
   const { body: { invitation } } = await owner.post(`/api/boards/${board.id}/invitations`, { email: member.email }).expect(201)
   await member.post(`/api/invitations/${invitation.id}/accept`).expect(200)
-  const created = await member.post(path, { title: 'From member' }).expect(201)
-  await member.patch(`${path}/${created.body.list.id}`, { title: 'Renamed by member' }).expect(200)
-  await member.delete(`${path}/${created.body.list.id}`).expect(204)
+  const created = await newList(member, board, 'From member', 'done')
+  await member.patch(`${path}/${created.id}`, { title: 'Renamed by member' }).expect(200)
+  await member.delete(`${path}/${created.id}`).expect(204)
   assert.deepEqual((await outsider.get(`/api/boards`).expect(200)).body.boards, [])
 })
 
@@ -165,13 +174,14 @@ test('updates a list title and nothing else', async () => {
   const owner = await newUser()
   const board = await newBoard(owner)
   const list = await newList(owner, board, 'Old')
-  await newList(owner, board, 'Second')
+  await newList(owner, board, 'Second', 'inprogress')
   const path = `/api/boards/${board.id}/lists/${list.id}`
 
   const renamed = await owner.patch(path, { title: '  New title ' }).expect(200)
   assert.equal(renamed.body.list.title, 'New title')
   assert.equal(renamed.body.list.id, list.id)
   assert.equal(renamed.body.list.position, list.position)
+  assert.equal(renamed.body.list.statusId, list.statusId)
   assert.ok(renamed.body.list.updatedAt >= list.updatedAt)
   assert.deepEqual((await owner.get(`/api/boards/${board.id}/lists`).expect(200)).body.lists.map((l) => l.title), ['New title', 'Second'])
 })
@@ -198,8 +208,8 @@ test('deleting a list moves its cards to the chosen list instead of deleting the
   const board = await newBoard(owner)
   const elsewhere = await newBoard(owner, 'Elsewhere')
   const todo = await newList(owner, board, 'To Do')
-  const progress = await newList(owner, board, 'In Progress')
-  const done = await newList(owner, board, 'Done')
+  const progress = await newList(owner, board, 'In Progress', 'inprogress')
+  const done = await newList(owner, board, 'Done', 'done')
   const foreign = await newList(owner, elsewhere, 'Foreign')
 
   const moving = await insertCards(board, progress, 2)
@@ -209,6 +219,8 @@ test('deleting a list moves its cards to the chosen list instead of deleting the
   await owner.delete(`/api/boards/${board.id}/lists/${progress.id}?moveCardsTo=${todo.id}`).expect(204)
 
   assert.deepEqual(await cardListIds(moving), [todo.id, todo.id])
+  const movedCards = await cardsCollection().find({ _id: { $in: moving } }).toArray()
+  assert.deepEqual(movedCards.map(card => card.statusId.toHexString()), [todo.statusId, todo.statusId])
   assert.deepEqual(await cardListIds(staying), [done.id])
   assert.deepEqual(await cardListIds(foreignCards), [foreign.id])
   assert.equal(await cardsCollection().countDocuments({ boardId: new ObjectId(board.id) }), 3)
