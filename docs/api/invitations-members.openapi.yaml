@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
-  title: Task Management Web – Board members & invitations API
-  version: 1.0.0
+  title: Task Management Web – Board members, invitations, search & real-time API
+  version: 1.1.0
   description: |
     Members and invitations part of the boards feature
-    (`server/src/features/boards/invitations.routes.js`).
+    (`server/src/features/boards/invitations.routes.js`), board search
+    (`server/src/features/boards/boards.routes.js`) and real-time board updates
+    (`server/src/realtime.js`).
 
     **Authentication:** every endpoint needs the HttpOnly session cookie `sid`,
     set by `POST /api/auth/login` or `POST /api/auth/register`. Browsers must send
@@ -18,12 +20,32 @@ info:
     **Access rule:** outsiders get `404 BOARD_NOT_FOUND` (not 403), so they cannot tell
     whether a board exists. Only the board owner manages invitations and removes other members.
 
+    **Real-time updates (Socket.IO):** OpenAPI cannot describe WebSocket events, so they are
+    listed here. The client connects to the same server with `io(API_BASE, { withCredentials: true })`.
+    The connection uses the same `sid` cookie and the same allowed origins as the REST API; without
+    a valid session it is refused with `UNAUTHENTICATED`. Every change is still made through REST;
+    the event is sent only after the change succeeded.
+
+    | Direction | Event | Payload | Who receives it / when |
+    |---|---|---|---|
+    | client → server | `board:join` | `boardId` (ack `{ ok }`) | start watching a board; `ok: false` if not a member |
+    | client → server | `board:leave` | `boardId` | stop watching a board |
+    | server → client | `board:updated` | `{ board }` (no `role`) | members viewing the board, after rename / background / workflow change |
+    | server → client | `members:changed` | `{ boardId }` | members viewing the board, after someone accepts, leaves or is removed |
+    | server → client | `board:deleted` | `{ boardId }` | members viewing the board, after the owner deletes it |
+    | server → client | `board:access-revoked` | `{ boardId }` | the removed member (all their tabs); they stop receiving that board's events |
+    | server → client | `invitations:changed` | `{}` | the invited user, after an invitation to them is created, cancelled, accepted or declined |
+
+    Clients reload their data after a reconnect, because events sent while offline are not replayed.
+
     Open this file in https://editor.swagger.io to browse and try it.
 servers:
   - url: http://localhost:3000
     description: Local development server
 
 tags:
+  - name: Search
+    description: Find boards I am a member of
   - name: Members
     description: People who already belong to a board
   - name: Board invitations
@@ -35,6 +57,42 @@ security:
   - sessionCookie: []
 
 paths:
+
+  /api/boards/search:
+    get:
+      tags: [Search]
+      summary: Search my boards by title
+      description: |
+        Case-insensitive search for part of the title. Only boards the signed-in user is a
+        member of (owner or invited) are searched, so private boards of others never appear.
+        Special characters are matched literally. Newest updated first, at most 20 results.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Text to search for (1–100 characters after trimming)
+          schema: { type: string, minLength: 1, maxLength: 100 }
+          example: market
+      responses:
+        '200':
+          description: Matching boards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  boards:
+                    type: array
+                    maxItems: 20
+                    items: { $ref: '#/components/schemas/Board' }
+        '400':
+          description: Missing, empty or too long search text
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: VALIDATION_ERROR, message: Enter 1 to 100 characters to search., fields: { q: Enter a search term. } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
   /api/boards/{boardId}/members:
     get:
       tags: [Members]
