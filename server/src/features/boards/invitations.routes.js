@@ -8,6 +8,7 @@ import { Card } from '../../models/Card.js'
 import { ApiError } from '../../errors.js'
 import { isBoardOwner, parseObjectId, requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
+import { realtimeOf } from '../../realtime.js'
 import { INVITATION_TTL_MS, invitationInput, loadMembers, publicBoard, publicInvitation } from './boards.shared.js'
 
 const isDuplicateKey = (error) => error.code === 11000
@@ -41,6 +42,11 @@ export function createBoardMembersRouter({ database, requireAuth }) {
     if (result.deletedCount === 0) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'This member was not found.')
 
     await Card.updateMany({ boardId, assigneeIds: target }, { $pull: { assigneeIds: target } })
+
+    // Everyone on the board refreshes the member list; the removed person is kicked out live.
+    const realtime = realtimeOf(req)
+    realtime?.toBoard(boardId, 'members:changed', { boardId: boardId.toHexString() })
+    realtime?.removeUserFromBoard(boardId, target)
     res.status(204).end()
   })
 
@@ -84,16 +90,22 @@ export function createBoardMembersRouter({ database, requireAuth }) {
       }
       throw error
     }
+    // If the invited person already has an account, their dashboard shows the invitation live.
+    if (existingUser) realtimeOf(req)?.toUser(existingUser._id, 'invitations:changed', {})
     res.status(201).json({ invitation: publicInvitation(invitation) })
   })
 
   router.delete('/invitations/:invitationId', owner, async (req, res) => {
     const invitationId = parseObjectId(req.params.invitationId, invitationNotFound())
-    const result = await BoardInvitation.updateOne(
+    const revoked = await BoardInvitation.findOneAndUpdate(
       { _id: invitationId, boardId: req.board._id, status: 'pending' },
       { $set: { status: 'revoked', respondedAt: new Date() } },
-    )
-    if (result.matchedCount === 0) throw invitationNotFound()
+    ).lean()
+    if (!revoked) throw invitationNotFound()
+
+    // The cancelled invitation disappears from the invited person's dashboard.
+    const invitee = await User.findOne({ email: revoked.email }).select('_id').lean()
+    if (invitee) realtimeOf(req)?.toUser(invitee._id, 'invitations:changed', {})
     res.status(204).end()
   })
 
@@ -159,6 +171,11 @@ export function createInvitationsRouter({ database, requireAuth }) {
       await BoardMember.deleteOne({ boardId: board._id, userId })
       throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board no longer exists.')
     }
+
+    // Members viewing the board see the new member appear; my other tabs drop the invitation.
+    const realtime = realtimeOf(req)
+    realtime?.toBoard(board._id, 'members:changed', { boardId: board._id.toHexString() })
+    realtime?.toUser(userId, 'invitations:changed', {})
     res.json({ board: publicBoard(board, { role: 'member' }) })
   })
 
@@ -171,6 +188,7 @@ export function createInvitationsRouter({ database, requireAuth }) {
       { $set: { status: 'declined', respondedAt: now } },
     )
     if (result.matchedCount === 0) throw invitationNotFound()
+    realtimeOf(req)?.toUser(req.user.id, 'invitations:changed', {})
     res.status(204).end()
   })
 

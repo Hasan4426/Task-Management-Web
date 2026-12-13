@@ -4,6 +4,7 @@ import { backgroundColor } from './backgrounds.js'
 import { listBoards, listMyInvitations } from './boardsApi.js'
 import CreateBoardPopover from './CreateBoardPopover.jsx'
 import InvitationsList from './InvitationsList.jsx'
+import { useRealtime } from '../../api/realtime.js'
 
 export default function Dashboard() {
   const [state, setState] = useState({ status: 'loading', boards: [], error: '' })
@@ -27,6 +28,14 @@ export default function Dashboard() {
     void load(controller.signal)
     return () => controller.abort()
   }, [load])
+
+  // Live: new or cancelled invitations, and boards I was removed from, update without refreshing.
+  const reload = useCallback(() => { void load() }, [load])
+  useRealtime({
+    'invitations:changed': reload,
+    'board:access-revoked': reload,
+    onReconnect: reload,
+  })
 
   const closeCreate = useCallback(() => setCreating(false), [])
 

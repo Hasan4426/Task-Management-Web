@@ -33,12 +33,14 @@ export default function ShareDialog({ board, members, currentUser, onMembersChan
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  // Reload pending invitations when the dialog opens, and again when the member count changes
+  // (someone accepted live, so their invitation is no longer pending).
   useEffect(() => {
     if (!isOwner) return
     listBoardInvitations(board.id)
       .then(({ invitations: pending }) => setInvitations(pending))
       .catch((failure) => setMessage({ type: 'error', text: failure.message }))
-  }, [board.id, isOwner])
+  }, [board.id, isOwner, members.length])
 
   async function handleInvite(event) {
     event.preventDefault()

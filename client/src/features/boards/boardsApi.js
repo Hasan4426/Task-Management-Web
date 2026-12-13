@@ -2,6 +2,7 @@ import { apiRequest } from '../../api/client.js'
 
 export const listBoards = (signal) => apiRequest('/api/boards', { signal })
 export const getBoard = (boardId, signal) => apiRequest(`/api/boards/${boardId}`, { signal })
+export const searchBoards = (q, signal) => apiRequest(`/api/boards/search?q=${encodeURIComponent(q)}`, { signal })
 export const createBoard = (body) => apiRequest('/api/boards', { method: 'POST', body })
 export const updateBoard = (boardId, body) => apiRequest(`/api/boards/${boardId}`, { method: 'PATCH', body })
 export const updateWorkflow = (boardId, workflowEnabled, transitions) =>apiRequest(`/api/boards/${boardId}/workflow`, {method: 'PATCH',

@@ -4,6 +4,7 @@ import { loadConfig } from './config.js'
 import { connectDatabase } from './database.js'
 import { logFailure } from './errors.js'
 import { registerRoutes } from './routes.js'
+import { createRealtime } from './realtime.js'
 
 async function start() {
   let config
@@ -17,14 +18,18 @@ async function start() {
 
   const database = await connectDatabase(config)
   try {
-    const server = createServer(createApp({ config, database, registerRoutes }))
+    const app = createApp({ config, database, registerRoutes })
+    const server = createServer(app)
     server.requestTimeout = 15000
     server.headersTimeout = 10000
+    // Socket.IO shares the HTTP server; routes reach it through app.locals.realtime.
+    app.locals.realtime = createRealtime({ server, config, loadSession: app.locals.loadSession })
     let stopping = false
 
     async function shutdown(exitCode) {
       if (stopping) return
       stopping = true
+      app.locals.realtime.disconnectAll() // open sockets would otherwise keep the server from closing
       const deadline = setTimeout(() => server.closeAllConnections(), 10000)
       deadline.unref()
       await new Promise((resolve) => server.close(resolve))

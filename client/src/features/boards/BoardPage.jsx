@@ -8,6 +8,17 @@ import ShareDialog from './ShareDialog.jsx'
 import BoardLists from '../lists/BoardLists.jsx'
 import { CardsProvider } from '../cards/CardsContext.jsx'
 import WorkflowEditor from './WorkflowEditor.jsx'
+import { useRealtime } from '../../api/realtime.js'
+
+// Messages shown instead of the board when it can't be displayed.
+const EMPTY_STATES = {
+  missing: {
+    title: 'Board not found',
+    text: 'This board may be private or deleted. If someone gave you a link, ask them to invite you.',
+  },
+  deleted: { title: 'This board was deleted', text: 'The owner deleted this board while you were viewing it.' },
+  revoked: { title: 'You were removed from this board', text: 'Ask the board owner to invite you again.' },
+}
 
 export default function BoardPage({ boardId }) {
   const { user } = useAuth()
@@ -59,6 +70,29 @@ export default function BoardPage({ boardId }) {
     return () => controller.abort()
   }, [boardId])
 
+  // Reload board + members from the server (after a members change or a lost connection).
+  const reloadBoard = useCallback(() => {
+    getBoard(boardId)
+      .then(({ board, members }) => setState((s) => ({ ...s, status: 'ready', board, members, error: '' })))
+      .catch((failure) => {
+        if (failure.status === 404) setState((s) => ({ ...s, status: 'missing', board: null, members: [] }))
+      })
+  }, [boardId])
+
+  // Live updates from other members of this board.
+  useRealtime({
+    // Someone renamed the board or changed its background/workflow. Keep my own role.
+    'board:updated': ({ board: changed }) => {
+      setState((s) => (s.board ? { ...s, board: { ...s.board, ...changed, role: s.board.role } } : s))
+    },
+    'members:changed': reloadBoard,
+    'board:deleted': () => setState((s) => ({ ...s, status: 'deleted', board: null, members: [] })),
+    'board:access-revoked': ({ boardId: revokedId }) => {
+      if (revokedId === boardId) setState((s) => ({ ...s, status: 'revoked', board: null, members: [] }))
+    },
+    onReconnect: reloadBoard,
+  }, { boardId, enabled: state.status === 'ready' })
+
   const closeShare = useCallback(() => setSharing(false), [])
 
   if (state.status === 'loading') {
@@ -73,17 +107,8 @@ export default function BoardPage({ boardId }) {
     return (
       <main className="board-page board-page-empty">
         <div className="empty-card">
-          <h2>
-            {state.status === 'missing'
-              ? 'Board not found'
-              : 'Something went wrong'}
-          </h2>
-
-          <p>
-            {state.status === 'missing'
-              ? 'This board may be private or deleted. If someone gave you a link, ask them to invite you.'
-              : state.error}
-          </p>
+          <h2>{EMPTY_STATES[state.status]?.title ?? 'Something went wrong'}</h2>
+          <p>{EMPTY_STATES[state.status]?.text ?? state.error}</p>
 
           <a className="button primary" href="#/">
             Back to boards

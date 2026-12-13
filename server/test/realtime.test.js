@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { createServer } from 'node:http'
+import { after, before, test } from 'node:test'
+import request from 'supertest'
+import { io as connectSocket } from 'socket.io-client'
+import { createApp } from '../src/app.js'
+import { loadConfig } from '../src/config.js'
+import { connectDatabase } from '../src/database.js'
+import { createRealtime } from '../src/realtime.js'
+import { registerRoutes } from '../src/routes.js'
+
+// Board search and real-time board updates, against a real HTTP server.
+
+const ORIGIN = 'http://localhost:5173'
+const dbName = 'boards_test_' + randomBytes(12).toString('hex')
+const config = loadConfig({
+  NODE_ENV: 'test',
+  MONGODB_URI: process.env.TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017',
+  MONGODB_DB: dbName,
+  SESSION_SECRET: randomBytes(32).toString('hex'),
+  ALLOWED_ORIGINS: ORIGIN,
+})
+let database
+let app
+let server
+let baseUrl
+const sockets = []
+
+before(async () => {
+  database = await connectDatabase(config)
+  app = createApp({ config, database, logger: { error() {} }, registerRoutes })
+  server = createServer(app)
+  app.locals.realtime = createRealtime({ server, config, loadSession: app.locals.loadSession })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  baseUrl = `http://127.0.0.1:${server.address().port}`
+})
+
+after(async () => {
+  for (const socket of sockets) socket.disconnect()
+  app?.locals.realtime?.disconnectAll()
+  if (server) await new Promise((resolve) => server.close(resolve))
+  if (!database) return
+  try {
+    assert.match(database.db.databaseName, /^boards_test_[a-f0-9]{24}$/)
+    await database.db.dropDatabase()
+  } finally {
+    await database.client.close()
+  }
+})
+
+async function newUser(name) {
+  const email = randomBytes(8).toString('hex') + '@example.test'
+  // A fresh app per registration, so the sign-up rate limit is not hit (same as boards.test.js).
+  const registrationApp = createApp({ config, database, logger: { error() {} } })
+  const response = await request(registrationApp).post('/api/auth/register')
+    .set('X-Requested-With', 'XMLHttpRequest')
+    .send({ name, email, password: 'a long enough test password' })
+    .expect(201)
+  const cookie = response.headers['set-cookie'].find((c) => c.startsWith('sid=')).split(';')[0]
+  const call = (method, path) => {
+    const r = request(app)[method](path).set('Cookie', cookie)
+    return method === 'get' ? r : r.set('X-Requested-With', 'XMLHttpRequest')
+  }
+  return {
+    user: response.body.user,
+    email,
+    cookie,
+    get: (path) => call('get', path),
+    post: (path, body) => (body === undefined ? call('post', path) : call('post', path).send(body)),
+    patch: (path, body) => call('patch', path).send(body),
+    delete: (path) => call('delete', path),
+  }
+}
+
+async function boardWithMember() {
+  const owner = await newUser('Owner')
+  const member = await newUser('Member')
+  const { body: { board } } = await owner.post('/api/boards', { title: 'Team board' }).expect(201)
+  const { body: { invitation } } = await owner.post(`/api/boards/${board.id}/invitations`, { email: member.email }).expect(201)
+  await member.post(`/api/invitations/${invitation.id}/accept`).expect(200)
+  return { owner, member, board }
+}
+
+// Open a socket as this user and wait until it is connected (or refused).
+function connect(cookie, origin = ORIGIN) {
+  const socket = connectSocket(baseUrl, {
+    transports: ['websocket'],
+    extraHeaders: { cookie, origin },
+    reconnection: false,
+    forceNew: true,
+  })
+  sockets.push(socket)
+  return new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(socket))
+    socket.once('connect_error', reject)
+  })
+}
+
+const join = (socket, boardId) => socket.timeout(2000).emitWithAck('board:join', boardId)
+
+function nextEvent(socket, event, ms = 2000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no "${event}" event`)), ms)
+    socket.once(event, (payload) => { clearTimeout(timer); resolve(payload) })
+  })
+}
+
+function noEvent(socket, event, ms = 300) {
+  return new Promise((resolve, reject) => {
+    const onEvent = () => reject(new Error(`unexpected "${event}" event`))
+    socket.once(event, onEvent)
+    setTimeout(() => { socket.off(event, onEvent); resolve() }, ms)
+  })
+}
+
+// ---------- Board search ----------
+
+test('search finds only my boards, by part of the title, ignoring case', async () => {
+  const me = await newUser('Searcher')
+  const stranger = await newUser('Stranger')
+  await me.post('/api/boards', { title: 'Marketing Plan' }).expect(201)
+  await me.post('/api/boards', { title: 'Holiday trip' }).expect(201)
+  await stranger.post('/api/boards', { title: 'Secret marketing board' }).expect(201)
+
+  const { body } = await me.get('/api/boards/search?q=market').expect(200)
+  assert.deepEqual(body.boards.map((b) => b.title), ['Marketing Plan'])
+  assert.equal(body.boards[0].role, 'owner')
+})
+
+test('search includes boards shared with me', async () => {
+  const { member } = await boardWithMember()
+  const { body } = await member.get('/api/boards/search?q=team').expect(200)
+  assert.deepEqual(body.boards.map((b) => [b.title, b.role]), [['Team board', 'member']])
+})
+
+test('search treats special characters as plain text', async () => {
+  const me = await newUser('Regex')
+  await me.post('/api/boards', { title: 'Q1 (draft)' }).expect(201)
+  await me.post('/api/boards', { title: 'Release 1x0' }).expect(201)
+  assert.equal((await me.get('/api/boards/search?q=' + encodeURIComponent('(draft)')).expect(200)).body.boards.length, 1)
+  assert.equal((await me.get('/api/boards/search?q=1.0').expect(200)).body.boards.length, 0)
+})
+
+test('search rejects an empty or too long query, and needs sign-in', async () => {
+  const me = await newUser('Validator')
+  assert.equal((await me.get('/api/boards/search?q=%20%20').expect(400)).body.error.code, 'VALIDATION_ERROR')
+  assert.equal((await me.get('/api/boards/search').expect(400)).body.error.code, 'VALIDATION_ERROR')
+  await me.get('/api/boards/search?q=' + 'a'.repeat(101)).expect(400)
+  assert.equal((await request(app).get('/api/boards/search?q=a').expect(401)).body.error.code, 'UNAUTHENTICATED')
+})
+
+// ---------- Real-time ----------
+
+test('socket connection requires a valid session and an allowed origin', async () => {
+  await assert.rejects(connect('sid=not-a-real-session'))
+  const me = await newUser('Origin')
+  await assert.rejects(connect(me.cookie, 'http://evil.example'))
+  await connect(me.cookie)
+})
+
+test('only board members can watch a board', async () => {
+  const { owner, board } = await boardWithMember()
+  const stranger = await newUser('Stranger')
+  assert.deepEqual(await join(await connect(owner.cookie), board.id), { ok: true })
+  assert.deepEqual(await join(await connect(stranger.cookie), board.id), { ok: false })
+  assert.deepEqual(await join(await connect(stranger.cookie), 'not-an-id'), { ok: false })
+})
+
+test('renaming a board reaches other members live, but not outsiders', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const memberSocket = await connect(member.cookie)
+  await join(memberSocket, board.id)
+  const strangerSocket = await connect((await newUser('Stranger')).cookie)
+  await join(strangerSocket, board.id)
+
+  const received = nextEvent(memberSocket, 'board:updated')
+  const ignored = noEvent(strangerSocket, 'board:updated')
+  await owner.patch(`/api/boards/${board.id}`, { title: 'Renamed live' }).expect(200)
+
+  const { board: changed } = await received
+  assert.equal(changed.title, 'Renamed live')
+  assert.equal(changed.role, undefined) // each viewer keeps their own role
+  await ignored
+})
+
+test('accepting an invitation updates the member list and the invitee dashboard live', async () => {
+  const owner = await newUser('Owner')
+  const invitee = await newUser('Invitee')
+  const { body: { board } } = await owner.post('/api/boards', { title: 'Live board' }).expect(201)
+  const ownerSocket = await connect(owner.cookie)
+  await join(ownerSocket, board.id)
+  const inviteeSocket = await connect(invitee.cookie)
+
+  const invited = nextEvent(inviteeSocket, 'invitations:changed')
+  const { body: { invitation } } = await owner.post(`/api/boards/${board.id}/invitations`, { email: invitee.email }).expect(201)
+  await invited
+
+  const joined = nextEvent(ownerSocket, 'members:changed')
+  await invitee.post(`/api/invitations/${invitation.id}/accept`).expect(200)
+  assert.deepEqual(await joined, { boardId: board.id })
+})
+
+test('a removed member is kicked out of the board live', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const memberSocket = await connect(member.cookie)
+  await join(memberSocket, board.id)
+
+  const revoked = nextEvent(memberSocket, 'board:access-revoked')
+  await owner.delete(`/api/boards/${board.id}/members/${member.user.id}`).expect(204)
+  assert.deepEqual(await revoked, { boardId: board.id })
+
+  // After removal they no longer receive this board's events.
+  const ignored = noEvent(memberSocket, 'board:updated')
+  await owner.patch(`/api/boards/${board.id}`, { title: 'After removal' }).expect(200)
+  await ignored
+})
+
+test('deleting a board tells members viewing it', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const memberSocket = await connect(member.cookie)
+  await join(memberSocket, board.id)
+
+  const deleted = nextEvent(memberSocket, 'board:deleted')
+  await owner.delete(`/api/boards/${board.id}`).expect(204)
+  assert.deepEqual(await deleted, { boardId: board.id })
+})

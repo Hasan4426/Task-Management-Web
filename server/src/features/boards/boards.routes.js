@@ -6,10 +6,16 @@ import { List } from '../../models/List.js'
 import { ApiError } from '../../errors.js'
 import { requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
+import { realtimeOf } from '../../realtime.js'
 import { BOARD_CHILD_COLLECTIONS, boardInput, loadMembers, publicBoard, requireObject } from './boards.shared.js'
 
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 100
+const MAX_SEARCH_LENGTH = 100
+const MAX_SEARCH_RESULTS = 20
+
+// "a.b" must find the text "a.b", not "a" + any character + "b".
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function pagination(query) {
   const page = query.page === undefined ? 1 : Number(query.page)
@@ -82,6 +88,32 @@ export function createBoardsRouter({ database, requireAuth }) {
         memberCount: countsById.get(m.boardId.toHexString()) ?? 1,
       }))
     res.json({ boards: result, page, limit, hasMore })
+  })
+
+  // Search my boards by title. Must stay above '/:boardId' so "search" is not read as a board id.
+  // Only boards I am a member of are searched, so outsiders never see private boards.
+  router.get('/search', requireAuth, async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+    if (!q || [...q].length > MAX_SEARCH_LENGTH) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `Enter 1 to ${MAX_SEARCH_LENGTH} characters to search.`, {
+        q: 'Enter a search term.',
+      })
+    }
+
+    const memberships = await BoardMember.find({ userId: new ObjectId(req.user.id) })
+      .select({ boardId: 1, role: 1 })
+      .lean()
+    const roleByBoard = new Map(memberships.map((m) => [m.boardId.toHexString(), m.role]))
+
+    const boards = await Board.find({
+      _id: { $in: memberships.map((m) => m.boardId) },
+      title: new RegExp(escapeRegExp(q), 'i'), // escaped: typed characters are matched literally
+    })
+      .sort({ updatedAt: -1 })
+      .limit(MAX_SEARCH_RESULTS)
+      .lean()
+
+    res.json({ boards: boards.map((board) => publicBoard(board, { role: roleByBoard.get(board._id.toHexString()) })) })
   })
 
   router.get('/:boardId', member, async (req, res) => {
@@ -163,6 +195,7 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
     throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
   }
 
+  realtimeOf(req)?.toBoard(board._id, 'board:updated', { board: publicBoard(board) })
   res.json({ board: publicBoard(board, { role: req.membership.role }) })
 })
 
@@ -174,6 +207,9 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
       { new: true },
     ).lean()
     if (!board) throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
+    // Other members see the new title/background without refreshing.
+    // Sent without "role": each member keeps their own role on their screen.
+    realtimeOf(req)?.toBoard(board._id, 'board:updated', { board: publicBoard(board) })
     res.json({ board: publicBoard(board, { role: req.membership.role }) })
   })
 
@@ -181,6 +217,10 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
     const boardId = req.board._id
     await Board.deleteOne({ _id: boardId })
     await Promise.all(BOARD_CHILD_COLLECTIONS.map((name) => db.collection(name).deleteMany({ boardId })))
+    // Members viewing the board are told it is gone, then removed from its room.
+    const realtime = realtimeOf(req)
+    realtime?.toBoard(boardId, 'board:deleted', { boardId: boardId.toHexString() })
+    realtime?.closeBoard(boardId)
     res.status(204).end()
   })
 

@@ -41,6 +41,7 @@ export function createApp({ config, database, logger = console, registerRoutes }
     cookie: { ...config.cookie, maxAge: SESSION_TTL_MS },
   })
   app.locals.requireAuth = [loadSession, requireAuth]
+  app.locals.loadSession = loadSession // also used to sign in real-time (Socket.IO) connections
 
   app.use(helmet({ strictTransportSecurity: config.production ? undefined : false }))
   app.use('/api', (req, res, next) => {
