@@ -331,13 +331,44 @@ a { color: inherit; }
 .move-arrow { padding-bottom: 8px; color: var(--text-subtle); }
 @media (max-width: 560px) { .move-cards { grid-template-columns: 1fr; } .move-arrow { display: none; } }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
-.invite-form { display: flex; gap: 8px; margin-top: 16px; }
-.dialog-subheading { font-size: 14px; margin: 20px 0 8px; }
+.invite-form { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; }
+.invite-field { flex: 1; min-width: 0; }
+.invite-error { margin: 6px 0 0; }
+.invite-role {
+  padding: 8px 12px; border-radius: 3px; background: #091e420f; color: var(--text);
+  font-weight: 500; white-space: nowrap; line-height: 18px;
+}
+.invite-form .button.primary { padding: 8px 14px; }
+
+/* Trello-style tabs: "Board members 3 | Pending invitations 1" */
+.share-tabs { display: flex; gap: 16px; border-bottom: 2px solid var(--border); margin: 20px 0 8px; }
+.share-tab {
+  border: 0; background: none; padding: 6px 0; margin-bottom: -2px; color: var(--text-subtle);
+  font-weight: 500; border-bottom: 2px solid transparent;
+}
+.share-tab:hover { color: var(--text); }
+.share-tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+.share-tab-count {
+  display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px;
+  background: #091e420f; color: var(--text-subtle); font-size: 12px; text-align: center;
+}
+.share-tab.active .share-tab-count { background: #e9f2ff; color: var(--blue); }
+
+/* Role button on the right of each member row, opening a small popover */
+.role-menu-wrapper { position: relative; }
+.role-select {
+  border: 0; border-radius: 3px; padding: 6px 10px; background: #091e420f; color: var(--text);
+  font-weight: 500; white-space: nowrap;
+}
+button.role-select:hover { background: #091e4224; }
+.role-select.static { background: none; color: var(--text-subtle); }
+.member-popover { right: 0; top: calc(100% + 4px); width: 304px; }
+.popover-header .popover-back { left: -4px; right: auto; }
+.popover-text { margin: 0 0 4px; color: var(--text); font-size: 14px; line-height: 20px; }
 .member-list { list-style: none; padding: 0; margin: 0; }
 .member-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .member-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .member-info strong, .member-info .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.role-badge { font-size: 12px; color: var(--text-subtle); background: #091e420f; padding: 2px 8px; border-radius: 3px; }
 
 .auth-page { max-width: 400px; margin: 64px auto; padding: 32px 40px; box-shadow: var(--shadow); border-radius: 8px; }
 .auth-page h1 { text-align: center; color: var(--text-subtle); font-size: 24px; }
