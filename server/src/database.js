@@ -7,6 +7,7 @@ export async function connectDatabase(config) {
     socketTimeoutMS: 5000,
     waitQueueTimeoutMS: 5000,
   })
+  const close = () => Promise.all([client.close(), mongoose.disconnect()])
   try {
     await client.connect()
     await mongoose.connect(config.mongodbUri, {dbName: config.mongodbDb,serverSelectionTimeoutMS: 3000,})
@@ -64,10 +65,9 @@ for (const status of builtInStatuses) {
     )
     await boardInvitations.createIndex({ email: 1, status: 1, createdAt: -1 })
 
-    return { client, db, users, boards, boardMembers, boardInvitations, lists, statuses}
+    return { client, db, users, boards, boardMembers, boardInvitations, lists, statuses, close }
   } catch (error) {
-    await client.close().catch(() => {})
-    await mongoose.disconnect().catch(() => {})
+    await close().catch(() => {})
     throw error
   }
 }

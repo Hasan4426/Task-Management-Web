@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { OAuth2Client } from 'google-auth-library'
-import mongoose from 'mongoose'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
@@ -29,7 +28,7 @@ after(async () => {
     assert.match(dbName, /^google_auth_test_[a-f0-9]{20}$/)
     await database.db.dropDatabase()
   } finally {
-    await Promise.all([database.client.close(), mongoose.disconnect()])
+    await database.close()
   }
 })
 

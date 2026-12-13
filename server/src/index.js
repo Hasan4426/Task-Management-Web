@@ -35,7 +35,7 @@ async function start() {
       await new Promise((resolve) => server.close(resolve))
       clearTimeout(deadline)
       try {
-        await database.client.close()
+        await database.close()
       } catch (error) {
         logFailure(console, 'shutdown_failed', error)
         exitCode = 1
@@ -53,7 +53,7 @@ async function start() {
       console.info({ event: 'server_listening', host: config.host, port: config.port })
     })
   } catch (error) {
-    await database.client.close().catch(() => {})
+    await database.close().catch(() => {})
     throw error
   }
 }

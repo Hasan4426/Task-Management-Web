@@ -31,7 +31,7 @@ after(async () => {
     assert.match(database.db.databaseName, /^lists_test_[a-f0-9]{24}$/)
     await database.db.dropDatabase()
   } finally {
-    await database.client.close()
+    await database.close()
   }
 })
 

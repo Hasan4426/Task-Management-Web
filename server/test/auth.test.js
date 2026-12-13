@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { inspect } from 'node:util'
+import { MongoClient } from 'mongodb'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
@@ -34,12 +35,23 @@ after(async () => {
     assert.equal(database.db.databaseName, dbName)
     await database.db.dropDatabase()
   } finally {
-    await database.client.close()
+    await database.close()
   }
 })
 
 function newApp() {
   return createApp({ config, database, logger })
+}
+
+async function withNewSessionClient(check) {
+  const client = new MongoClient(config.mongodbUri)
+  try {
+    await client.connect()
+    const db = client.db(config.mongodbDb)
+    await check({ client, db, users: db.collection('users') })
+  } finally {
+    await client.close()
+  }
 }
 
 function account() {
@@ -129,15 +141,12 @@ test('register returns a public user and persists an HttpOnly session across app
   assert.ok(expiresAt <= Date.now() + expectedLifetime)
   assert.ok(expiresAt >= Date.now() + expectedLifetime - 5000)
 
-  const reopened = await connectDatabase(config)
-  try {
+  await withNewSessionClient(async (reopened) => {
     const freshApp = createApp({ config, database: reopened, logger })
     assert.deepEqual(publicUser(await me(freshApp, cookie).expect(200), details), user)
     const [restoredSession] = await sessionsFor(user.id)
     assert.deepEqual(restoredSession, initialSession)
-  } finally {
-    await reopened.client.close()
-  }
+  })
 })
 
 test('profile update trims the name and only changes the signed-in account', async () => {
@@ -166,15 +175,12 @@ test('the saved profile name is stored in MongoDB and returned when the session 
   assert.ok(storedBefore)
   await patchMe(app, cookie).send({ name }).expect(200)
 
-  const reopened = await connectDatabase(config)
-  try {
+  await withNewSessionClient(async (reopened) => {
     assert.deepEqual(await reopened.users.findOne({ email: details.email }), { ...storedBefore, name })
     const freshApp = createApp({ config, database: reopened, logger })
     const restored = await me(freshApp, cookie).expect(200)
     assert.deepEqual(publicUser(restored, { ...details, name }), { ...registered.body.user, name })
-  } finally {
-    await reopened.client.close()
-  }
+  })
 })
 
 test('profile updates reject invalid names and read-only fields without changing the account', async () => {
