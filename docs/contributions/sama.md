@@ -30,6 +30,3 @@
 ## Documentation
 - API docs for the members & invitations endpoints: `docs/api/invitations-members.openapi.yaml` (OpenAPI / Swagger)
 - Schema diagram for members & invitations: `docs/schema/invitations-members.md`
-
-## Tools
-- AI assistance was used for parts of the code and documentation. The code was then studied, tested and explained by me.
