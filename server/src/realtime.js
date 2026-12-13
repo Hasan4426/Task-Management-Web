@@ -1,6 +1,7 @@
 import { Server } from 'socket.io'
 import { ObjectId } from 'mongodb'
 import { BoardMember } from './models/BoardMember.js'
+import { requireAuth } from './middleware/auth.js'
 
 // Real-time board updates.
 // REST routes still do every change. After a change succeeds, the route calls notifyBoard()
@@ -23,12 +24,13 @@ export function createRealtime({ server, config, loadSession }) {
   // Read the same session cookie the REST API uses, so the socket knows who the user is.
   io.engine.use(loadSession)
 
-  io.use((socket, next) => {
-    const { userId, expiresAt } = socket.request.session ?? {}
-    if (!isObjectId(userId) || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) {
+  io.use(async (socket, next) => {
+    try {
+      await requireAuth(socket.request, undefined, () => {})
+    } catch {
       return next(new Error('UNAUTHENTICATED'))
     }
-    socket.data.userId = userId
+    socket.data.userId = socket.request.user.id
     next()
   })
 
@@ -75,6 +77,9 @@ export function createRealtime({ server, config, loadSession }) {
     // After a board is deleted nobody should stay in its room.
     closeBoard(boardId) {
       io.in(boardRoom(String(boardId))).socketsLeave(boardRoom(String(boardId)))
+    },
+    disconnectUser(userId) {
+      io.in(userRoom(String(userId))).disconnectSockets(true)
     },
     disconnectAll() {
       io.disconnectSockets(true)

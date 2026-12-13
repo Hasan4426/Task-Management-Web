@@ -159,6 +159,18 @@ test('socket connection requires a valid session and an allowed origin', async (
   await connect(me.cookie)
 })
 
+test('changing a password disconnects older sockets and rejects their sessions', async () => {
+  const me = await newUser('Password change')
+  const currentPassword = 'a long enough test password'
+  const olderSocket = await connect(me.cookie)
+  const disconnected = nextEvent(olderSocket, 'disconnect')
+  const response = await me.patch('/api/auth/me/password', { currentPassword, newPassword: 'a new test password' }).expect(204)
+  await disconnected
+  await assert.rejects(connect(me.cookie), /UNAUTHENTICATED/)
+  const newCookie = response.headers['set-cookie'].find(cookie => cookie.startsWith('sid=')).split(';')[0]
+  await connect(newCookie)
+})
+
 test('only board members can watch a board', async () => {
   const { owner, board } = await boardWithMember()
   const stranger = await newUser('Stranger')

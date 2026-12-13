@@ -291,6 +291,7 @@ export function createAuthRouter({ database, config, loadSession, logger }) {
       throw new ApiError(409, 'PASSWORD_ALREADY_CHANGED', 'Your password was already changed. Sign in and try again.')
     }
 
+    req.app.locals.realtime?.disconnectUser(req.user.id)
     try {
       await startSession(req, user._id, passwordVersion + 1)
     } catch (error) {
