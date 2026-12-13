@@ -25,6 +25,10 @@ erDiagram
         string title
         string background
         ObjectId ownerId FK "users._id"
+        boolean workflowEnabled "workflow feature"
+        array workflowTransitions "workflow feature"
+        number cardCounter "next card number"
+        string key "card key prefix, optional"
         Date createdAt
         Date updatedAt
     }

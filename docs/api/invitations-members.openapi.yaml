@@ -375,6 +375,11 @@ components:
         id: { $ref: '#/components/schemas/ObjectId' }
         title: { type: string }
         background: { type: string }
+        workflowEnabled: { type: boolean, description: Whether workflow rules are enforced on this board }
+        workflowTransitions:
+          type: array
+          description: Allowed status transitions (see workflow API)
+          items: { type: object }
         ownerId: { $ref: '#/components/schemas/ObjectId' }
         role: { type: string, enum: [owner, member] }
         createdAt: { type: string, format: date-time }
