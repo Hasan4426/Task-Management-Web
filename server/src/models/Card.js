@@ -17,7 +17,6 @@ const cardSchema = new mongoose.Schema(
     rank: { type: Number, default: 0 },
     assigneeIds: [ObjectId],
   },
-  { collection: 'cards', versionKey: false },
-  { timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } }
+  { collection: 'cards', versionKey: false, timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } },
 )
 export const Card = mongoose.model('Card', cardSchema)

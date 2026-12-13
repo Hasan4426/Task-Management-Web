@@ -18,7 +18,7 @@ export function publicCard(card) {
     dueDate: card.dueDate ? card.dueDate.toISOString() : null,
     parentId: card.parentId ? card.parentId.toHexString() : null,
     rank: card.rank ?? 0,
-    createdAt: card.createdAt.toISOString(),
-    updatedAt: card.updatedAt.toISOString(),
+    createdAt: card.createdAt ? card.createdAt.toISOString() : null,
+    updatedAt: card.updatedAt ? card.updatedAt.toISOString() : null,
   }
 }
