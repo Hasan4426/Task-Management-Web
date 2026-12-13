@@ -18,5 +18,6 @@ export function useRoute() {
 
   const board = path.match(/^\/b\/([a-f0-9]{24})$/)
   if (board) return { name: 'board', boardId: board[1] }
+  if (path === '/profile') return { name: 'profile' }
   return { name: 'dashboard' }
 }

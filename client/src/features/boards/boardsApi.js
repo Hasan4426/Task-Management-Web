@@ -1,6 +1,9 @@
 import { apiRequest } from '../../api/client.js'
 
-export const listBoards = (signal) => apiRequest('/api/boards', { signal })
+export const listBoards = (signal, pagination) => {
+  const query = pagination ? `?${new URLSearchParams(pagination)}` : ''
+  return apiRequest(`/api/boards${query}`, { signal })
+}
 export const getBoard = (boardId, signal) => apiRequest(`/api/boards/${boardId}`, { signal })
 export const searchBoards = (q, signal) => apiRequest(`/api/boards/search?q=${encodeURIComponent(q)}`, { signal })
 export const createBoard = (body) => apiRequest('/api/boards', { method: 'POST', body })

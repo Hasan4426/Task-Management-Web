@@ -34,12 +34,14 @@ the backend's real MongoDB integration tests or browser integration checks.
 
 - Registration sends only name, email and password. Confirmation stays local.
 - Login and registration use the real `/api/auth` endpoints and display server errors.
+- With Google enabled, users can sign in with Google. Existing password users can link
+  Google from **Profile settings** after confirming their current app password.
 - `/me` restores the user, with explicit loading and retry states. Only a 401 clears
   the session; connection/server failures do not claim the user logged out.
-- Successful authentication opens the board dashboard. It lists your boards and pending
-  invitations. Open the Account menu in the header to access your profile.
-- The account menu saves display-name changes through `PATCH /api/auth/me`.
-  Email is read-only. Refreshing the page restores the saved name through `GET /api/auth/me`.
+- Open **Account → Profile settings** to edit your display name and preview, save, or remove
+  your profile photo. Email is read-only. Refreshing restores the saved name and photo.
+- **Change password** requires the current password and a new password of 8–128 Unicode
+  code points. A successful change keeps the current browser signed in and expires other sessions.
 - Logout handles the empty 204 response. Failed logout preserves the account and offers
   retry. Success unmounts the private screen and clears user state.
 - Forms prevent concurrent submissions and honor `Retry-After`, separately for login
@@ -59,12 +61,27 @@ inside the authenticated subtree, or clear future external caches on sign-out.
 The app rechecks the session on browser page restoration. Login and registration
 requests are never automatically retried.
 
-Password recovery and social login are outside this version’s scope.
+## Enable Sign in with Google
+
+1. Create a **Web application** OAuth client and configure your app branding and audience.
+   Follow Google's [web setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+2. Add `http://localhost` and `http://localhost:5173` as authorized JavaScript origins for
+   development. Add the exact HTTPS frontend origin for deployment. Leave the redirect
+   URI field blank for this JavaScript popup flow.
+3. Set the same web client ID as `VITE_GOOGLE_CLIENT_ID` in `client/.env` and `GOOGLE_CLIENT_ID`
+   in `server/.env`. Restart both development servers. Rebuild the client for deployments.
+
+The web client ID is public. The popup asks Google to confirm the user's identity.
+
+For an existing account, sign in with the app password, then link Google in Profile settings
+to keep your boards. To verify the link, sign out and sign back in with the linked Google account.
 
 ## Manual integration checks
 
-With the real backend running, register and log out, then log in again. Save a new
-display name in the Account menu. Refresh and reopen the menu to verify the saved name.
+With the real backend running, register and log out, then log in again. Open Profile
+settings, save a new display name and photo, and refresh to verify both persisted.
+Remove the photo and verify that initials return. Change the password and verify that
+the old password and sessions in other browsers no longer work.
 Try a duplicate email and incorrect password, then exhaust the login limit.
 Stop the backend to check retry behavior. Verify logout followed by Back/refresh
 does not reveal the account. Confirm browser storage contains no passwords or tokens.

@@ -64,6 +64,10 @@ export function loadConfig(env = process.env) {
   }
   const host = (env.HOST ?? '127.0.0.1').trim()
   if (!host) throw invalid('HOST', 'must be a bind address.')
+  const googleClientId = (env.GOOGLE_CLIENT_ID ?? '').trim()
+  if (googleClientId && !/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleClientId)) {
+    throw invalid('GOOGLE_CLIENT_ID', 'must be a Google OAuth web client ID.')
+  }
 
   return {
     host,
@@ -71,6 +75,7 @@ export function loadConfig(env = process.env) {
     production,
     mongodbUri,
     mongodbDb,
+    googleClientId,
     allowedOrigins: new Set(allowedOrigins),
     sessionSecret,
     trustProxy,

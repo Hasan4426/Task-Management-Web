@@ -52,12 +52,12 @@ export default function AppHeader() {
     <BoardSearch />
     <div className="app-account">
       <button className="avatar-button" aria-label="Account" aria-expanded={open} onClick={() => setOpen(previous => !previous)}>
-        <Avatar name={user.name} />
+        <Avatar name={user.name} photo={user.photo} />
       </button>
       {open && <div className="popover account-popover" role="dialog" aria-label="Account">
         <p className="popover-title">Account</p>
         <div className="account-summary">
-          <Avatar name={user.name} size="lg" />
+          <Avatar name={user.name} photo={user.photo} size="lg" />
           <div><strong>{user.name}</strong><br /><span className="muted">{user.email}</span></div>
         </div>
         <form onSubmit={handleSave} aria-busy={busy === 'save'}>
@@ -78,6 +78,7 @@ export default function AppHeader() {
         </form>
         {saved && <p className="form-success" role="status">Display name saved.</p>}
         <hr />
+        <a className="menu-item account-profile-link" href="#/profile" onClick={() => setOpen(false)}>Profile settings</a>
         {logoutError && <p role="alert" className="form-error">Logout was not confirmed. {logoutError}</p>}
         <button className="menu-item" type="button" disabled={Boolean(busy)} onClick={handleLogout}>
           {busy === 'logout' ? 'Logging out…' : logoutError ? 'Retry logout' : 'Log out'}

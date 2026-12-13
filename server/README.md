@@ -10,7 +10,9 @@ src/
     auth/
       auth.routes.js  Registration, login, logout and current-user routes
       auth.user.js    Public user serialization and database projection
+      google-identity.js Google ID token verification and single-use challenges
       password.js     Salted password hashing and verification
+      profile-photo.js Profile photo size, type and dimension validation
     boards/           Board, member and invitation routes
     cards/            Future card/list feature (placeholder)
   middleware/
@@ -62,24 +64,45 @@ The server listens at `http://127.0.0.1:3000`. A frontend at `http://localhost:5
 |---|---|---|---|
 | POST | `/api/auth/register` | JSON: `name`, `email`, `password` | 201 `{user}` and session cookie |
 | POST | `/api/auth/login` | JSON: `email`, `password` | 200 `{user}` and session cookie |
+| POST | `/api/auth/google/challenge` | JSON: `mode` is `signin` or `link` | 200 `{nonce}` |
+| POST | `/api/auth/google` | JSON: `credential` | 200 `{user}` and session cookie |
 | GET | `/api/auth/me` | None | 200 `{user}` or 401 when signed out |
 | PATCH | `/api/auth/me` | JSON object with `name` only | 200 `{user}` with the saved name or 401 when signed out |
+| PATCH | `/api/auth/me/photo` | JSON: `photo` with a JPEG data URL or `null` to remove | 200 `{user}` |
+| PATCH | `/api/auth/me/password` | JSON: `currentPassword`, `newPassword` | 204 with a renewed session cookie |
+| POST | `/api/auth/me/google` | JSON: `credential`, `currentPassword` | 200 `{user}` with Google linked |
 | POST | `/api/auth/logout` | None | 204, invalidates current session |
 | GET | `/api/health` | None | 200 `{"status":"ok"}` or 503 |
 
-Public users contain `id`, `name`, `email` and ISO `createdAt`. Errors use
+Public users contain `id`, `name`, `email` and ISO `createdAt`. Authentication responses that return the signed-in user also include `photo` as a JPEG data URL when set. Errors use
 `{error:{code,message,fields?}}`, where optional `fields` maps field names to error strings.
 Names are trimmed and must contain 1–80 well-formed Unicode code points. Registration trims and lowercases email addresses and requires them to be unique.
-Passwords must contain 15–128 Unicode code points and are never trimmed. Unexpected fields are rejected.
+Passwords must contain 8–128 Unicode code points and are never trimmed. Unexpected fields are rejected.
+
+### Google sign-in
+
+Set `GOOGLE_CLIENT_ID` to the same web OAuth client ID configured on the frontend. With no client ID, the Google routes return 404 `GOOGLE_SIGN_IN_DISABLED`.
+
+Obtain a challenge through `POST /api/auth/google/challenge` and pass its nonce to Google Identity Services when requesting an ID token. Use the same app session to submit the credential. Challenges expire in ten minutes and can be consumed only once. The `link` mode requires an existing authenticated app session.
+
+Google sign-in uses Google's stable account identifier. If the Google email matches an existing app account, sign in with that account's password and link Google from Profile settings. Linking requires the current password, preserves the account's email and boards, and associates one Google account. New Google-only users need a Gmail or Google Workspace address.
+
+Auth responses include `googleLinked: true` for linked users and `hasPassword: false` for users who sign in only with Google.
+
+### Profile and session operations
 
 `PATCH /api/auth/me` updates the display name for the account identified by the session. Email is read-only. Subsequent `GET /api/auth/me` requests return the saved name. An invalid name returns 400 `VALIDATION_ERROR` with a `fields.name` message.
 
+`PATCH /api/auth/me/photo` accepts a JPEG up to 256 KiB and 512 pixels per side. The web client reduces and converts the selected image before uploading it. Send `null` to delete the stored photo. After removal, responses omit `photo`.
+
+`PATCH /api/auth/me/password` checks the current password and requires a different password that follows the registration rules. A successful change replaces the current cookie and invalidates all earlier sessions. An incorrect current password returns 400 `INVALID_CURRENT_PASSWORD` with `fields.currentPassword`. A simultaneous change can return 409 `PASSWORD_ALREADY_CHANGED`. If the password was saved but the replacement session could not be established, 401 `PASSWORD_CHANGED_LOGIN_REQUIRED` directs the user to sign in with the new password.
+
 Browser requests must use `credentials: 'include'`; mutations must include
-`X-Requested-With: XMLHttpRequest`. Registration, login and display-name updates also require `Content-Type: application/json`,
-with an 8 KiB body limit. Session cookies are HttpOnly; do not store tokens in browser storage.
+`X-Requested-With: XMLHttpRequest`. Registration, login and profile updates also require `Content-Type: application/json`.
+The general body limit is 8 KiB. The photo route has a separate limit for its base64-encoded image. Session cookies are HttpOnly; do not store tokens in browser storage.
 Sessions last up to seven days from authentication, and logout affects only the current session.
 
-Registration is limited to 5 attempts and login to 10 attempts per IP per 15 minutes.
+Per IP, each 15-minute window allows 5 registration attempts, 10 login attempts, 10 password-change attempts, and 20 photo-update attempts.
 Handle 429 using `Retry-After`. A 401 from `/me` means signed out; network/500 errors require retry.
 A registration 503 with `ACCOUNT_CREATED_LOGIN_REQUIRED` means the account exists but its session
 could not be saved; use login after recovery. Duplicate emails return 409 `EMAIL_IN_USE`.
@@ -110,6 +133,7 @@ Environment variables override `.env` values. The example file contains developm
 | `SESSION_COOKIE_SECURE` | `false` locally; defaults to and must be `true` in production |
 | `SESSION_COOKIE_SAME_SITE` | `lax`; accepts `strict` or `none`; `none` requires Secure |
 | `TRUST_PROXY` | `false`; otherwise a comma-separated list of exact trusted proxy IP addresses |
+| `GOOGLE_CLIENT_ID` | Optional Google OAuth web client ID. Enables Google sign-in and profile linking. |
 
 Keep the signing secret stable across restarts so existing sessions continue working. Changing it invalidates existing cookies. Configuration validates the format, but cannot prove randomness. Keep secrets outside Git and never paste them into chat.
 

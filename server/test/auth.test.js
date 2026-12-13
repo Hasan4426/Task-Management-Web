@@ -6,6 +6,7 @@ import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 import { connectDatabase } from '../src/database.js'
+import { User } from '../src/models/User.js'
 
 const dbName = 'auth_test_qa_' + randomBytes(12).toString('hex')
 const origin = 'http://localhost:5173'
@@ -61,6 +62,11 @@ function me(app, cookie) {
 
 function patchMe(app, cookie) {
   const call = request(app).patch('/api/auth/me').set('X-Requested-With', 'XMLHttpRequest')
+  return cookie ? call.set('Cookie', cookie) : call
+}
+
+function patchProfile(app, path, cookie) {
+  const call = request(app).patch('/api/auth/me/' + path).set('X-Requested-With', 'XMLHttpRequest')
   return cookie ? call.set('Cookie', cookie) : call
 }
 
@@ -208,6 +214,72 @@ test('profile updates require a current session', async () => {
   assert.equal((await database.users.findOne({ email: details.email })).name, details.name)
 })
 
+test('profile photo updates are authenticated, validated, persisted, and removable', async () => {
+  const app = newApp()
+  const details = account()
+  const registered = await post(app, 'register').send(details).expect(201)
+  const cookie = sessionCookie(registered)
+  const jpeg = [
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL',
+    '/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL',
+    '/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA',
+    '/8QAFQEBAQAAAAAAAAAAAAAAAAAABAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCCAMVX/9k=',
+  ].join('')
+  const photo = 'data:image/jpeg;base64,' + jpeg
+
+  publicError(await patchProfile(app, 'photo').send({ photo }), 401, 'UNAUTHENTICATED')
+  publicError(await patchProfile(app, 'photo', cookie).send({ photo, id: registered.body.user.id }), 400, 'VALIDATION_ERROR')
+  const wideJpeg = Buffer.from(jpeg, 'base64')
+  const frame = wideJpeg.indexOf(Buffer.from([0xff, 0xc0]))
+  wideJpeg.writeUInt16BE(513, frame + 7)
+  for (const invalidPhoto of ['https://example.test/avatar.jpg', 'data:image/svg+xml;base64,PHN2Zz4=',
+    'data:image/jpeg;base64,PHN2Zz4=', 'data:image/jpeg;base64,' + wideJpeg.toString('base64')]) {
+    const rejected = await patchProfile(app, 'photo', cookie).send({ photo: invalidPhoto })
+    publicError(rejected, 400, 'VALIDATION_ERROR')
+    assert.equal(typeof rejected.body.error.fields.photo, 'string')
+  }
+
+  const expected = { user: { ...registered.body.user, photo } }
+  assert.deepEqual((await patchProfile(app, 'photo', cookie).send({ photo }).expect(200)).body, expected)
+  assert.deepEqual((await me(newApp(), cookie).expect(200)).body, expected)
+  const login = await post(app, 'login').send({ email: details.email, password: details.password }).expect(200)
+  assert.deepEqual(login.body, expected)
+  assert.equal((await patchMe(app, cookie).send({ name: 'Updated' }).expect(200)).body.user.photo, photo)
+  const removed = await patchProfile(app, 'photo', cookie).send({ photo: null }).expect(200)
+  assert.deepEqual(removed.body, { user: { ...registered.body.user, name: 'Updated' } })
+  assert.deepEqual((await me(app, cookie).expect(200)).body, removed.body)
+})
+
+test('changing a password requires the current password and revokes earlier sessions', async () => {
+  const app = newApp()
+  const details = account()
+  const credentials = { email: details.email, password: details.password }
+  const registered = await post(app, 'register').send(details).expect(201)
+  const cookie = sessionCookie(registered)
+  const secondSession = sessionCookie(await post(app, 'login').send(credentials).expect(200))
+  const newPassword = '🚀'.repeat(8)
+  const payload = { currentPassword: details.password, newPassword }
+
+  publicError(await patchProfile(app, 'password').send(payload), 401, 'UNAUTHENTICATED')
+  const tooShort = await patchProfile(app, 'password', cookie).send({ ...payload, newPassword: '1234567' })
+  publicError(tooShort, 400, 'VALIDATION_ERROR')
+  assert.equal(typeof tooShort.body.error.fields.newPassword, 'string')
+  const wrongPassword = await patchProfile(app, 'password', cookie).send({ ...payload, currentPassword: 'incorrect' })
+  publicError(wrongPassword, 400, 'INVALID_CURRENT_PASSWORD')
+  assert.equal(typeof wrongPassword.body.error.fields.currentPassword, 'string')
+  await me(app, cookie).expect(200)
+
+  const changed = await patchProfile(app, 'password', cookie).send(payload).expect(204)
+  const replacementSession = sessionCookie(changed)
+  assert.notEqual(replacementSession, cookie)
+  for (const oldCookie of [cookie, secondSession]) {
+    publicError(await me(app, oldCookie), 401, 'UNAUTHENTICATED')
+  }
+  await me(app, replacementSession).expect(200)
+  publicError(await post(app, 'login').send(credentials), 401, 'INVALID_CREDENTIALS')
+  publicUser(await post(app, 'login').send({ ...credentials, password: newPassword }).expect(200), details)
+})
+
 test('login has a generic credential error and preserves exact password whitespace', async () => {
   const app = newApp()
   const details = account()
@@ -319,7 +391,7 @@ test('JSON content type, JSON size and string-only allowlisted fields are enforc
     { ...details, name: ['QA'] },
     { ...details, email: ['qa@example.test'] },
     { ...details, password: null },
-    { ...details, password: '😀'.repeat(14) },
+    { ...details, password: '😀'.repeat(7) },
     { ...details, password: 'a'.repeat(129) },
     { ...details, extra: true },
   ]
@@ -329,9 +401,14 @@ test('JSON content type, JSON size and string-only allowlisted fields are enforc
     assert.equal(response.headers['set-cookie'], undefined)
   }
 
-  const minimumUnicodePassword = { ...account(), password: '😀'.repeat(15) }
+  const minimumUnicodePassword = { ...account(), password: '😀'.repeat(8) }
   const created = await post(newApp(), 'register').send(minimumUnicodePassword).expect(201)
   publicUser(created, minimumUnicodePassword)
+  const signedIn = await post(newApp(), 'login').send({
+    email: minimumUnicodePassword.email,
+    password: minimumUnicodePassword.password,
+  }).expect(200)
+  publicUser(signedIn, minimumUnicodePassword)
   const nonStringLogin = await post(app, 'login').send({ email: { $ne: null }, password })
   publicError(nonStringLogin, 400)
   assert.equal(await database.users.countDocuments({ email: details.email }), 0)
@@ -417,18 +494,15 @@ test('production configuration rejects insecure cookies, a short secret and a wi
   }))
 })
 
-test('database method failure redacts the response and logs', async () => {
+test('database method failure redacts the response and logs', async (context) => {
   const logs = []
-  const failedDatabase = {
-    ...database,
-    users: {
-      async findOne() {
-        throw new Error('private database error fixture')
-      },
+  context.mock.method(User, 'findOne', () => ({
+    async lean() {
+      throw new Error('private database error fixture')
     },
-  }
+  }))
   const app = createApp({
-    config, database: failedDatabase, logger: { error: (...entries) => logs.push(...entries) },
+    config, database, logger: { error: (...entries) => logs.push(...entries) },
   })
   const result = await post(app, 'login').send({ email: account().email, password })
   publicError(result, 500)

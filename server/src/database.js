@@ -14,6 +14,13 @@ export async function connectDatabase(config) {
     const users = db.collection('users')
     await users.createIndex({ email: 1 }, { unique: true })
     await db.collection('sessions').createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
+    if (config.googleClientId) {
+      await users.createIndex({ googleSubject: 1 }, {
+        unique: true,
+        partialFilterExpression: { googleSubject: { $type: 'string' } },
+      })
+      await db.collection('googleSignInChallenges').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+    }
 
     const boards = db.collection('boards')
     const boardMembers = db.collection('boardMembers')

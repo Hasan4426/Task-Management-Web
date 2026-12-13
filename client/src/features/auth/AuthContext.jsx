@@ -6,23 +6,26 @@ const AuthContext = createContext(null)
 export function AuthProvider({ children }) {
   const [session, setSession] = useState({ status: 'loading', user: null, error: '' })
   const generation = useRef(0)
-  const profileSave = useRef(null)
-  const signOut = useCallback(() => {
+  const restoreVersion = useRef(0)
+  const accountOperation = useRef(null)
+  const signOut = useCallback((message = '') => {
     generation.current += 1
-    setSession({ status: 'anonymous', user: null, error: '' })
+    setSession({ status: 'anonymous', user: null, error: message })
   }, [])
 
   const restore = useCallback(async (signal) => {
-    const current = ++generation.current
+    const version = ++restoreVersion.current
+    const current = generation.current
+    const stale = () => signal?.aborted || version !== restoreVersion.current || current !== generation.current
     setSession(previous => ({ ...previous, status: 'loading', error: '' }))
     try {
-      // Read the profile after any in-flight save has finished.
-      if (profileSave.current) await profileSave.current.catch(() => {})
-      if (signal?.aborted || current !== generation.current) return
+      // Wait for account mutations, including any cookie rotation.
+      if (accountOperation.current) await accountOperation.current.catch(() => {})
+      if (stale()) return
       const { user } = await authRequest('me', { signal })
-      if (current === generation.current) setSession({ status: 'authenticated', user, error: '' })
+      if (!stale()) setSession({ status: 'authenticated', user, error: '' })
     } catch (error) {
-      if (signal?.aborted || current !== generation.current) return
+      if (stale()) return
       if (error.status === 401) signOut()
       else setSession(previous => ({ ...previous, status: 'unavailable', error: error.message }))
     }
@@ -42,39 +45,83 @@ export function AuthProvider({ children }) {
     }
   }, [restore, signOut])
 
-  async function authenticate(mode, body) {
-    const { user } = await authRequest(mode, { method: 'POST', body })
-    generation.current += 1
-    setSession({ status: 'authenticated', user, error: '' })
-  }
-
-  async function logout() {
-    await authRequest('logout', { method: 'POST' })
-    signOut()
-  }
-
-  async function updateName(name) {
+  async function runAccountOperation(operation, { requireSession = true } = {}) {
     const current = generation.current
-    const request = authRequest('me', { method: 'PATCH', body: { name } })
-    profileSave.current = request
-    try {
-      const { user } = await request
+    const run = async () => {
       if (current !== generation.current) return false
-      setSession({ status: 'authenticated', user, error: '' })
-      return true
-    } catch (error) {
-      if (current !== generation.current) return false
-      if (error.status === 401) {
-        signOut()
-        return false
+      try {
+        return await operation(() => current === generation.current)
+      } catch (error) {
+        if (current !== generation.current) return false
+        if (requireSession && error.status === 401) {
+          signOut(error.code === 'PASSWORD_CHANGED_LOGIN_REQUIRED' ? error.message : '')
+          return false
+        }
+        throw error
       }
-      throw error
+    }
+    const pending = accountOperation.current
+    const request = pending ? pending.catch(() => {}).then(run) : run()
+    accountOperation.current = request
+    try {
+      return await request
     } finally {
-      if (profileSave.current === request) profileSave.current = null
+      if (accountOperation.current === request) accountOperation.current = null
     }
   }
 
-  return <AuthContext.Provider value={{ ...session, restore, authenticate, logout, updateName }}>{children}</AuthContext.Provider>
+  function authenticate(mode, body) {
+    return runAccountOperation(async isCurrent => {
+      const { user } = await authRequest(mode, { method: 'POST', body })
+      if (!isCurrent()) return false
+      generation.current += 1
+      setSession({ status: 'authenticated', user, error: '' })
+      return true
+    }, { requireSession: false })
+  }
+
+  function logout() {
+    return runAccountOperation(async isCurrent => {
+      await authRequest('logout', { method: 'POST' })
+      if (isCurrent()) signOut()
+    })
+  }
+
+  function updateProfile(path, body) {
+    return runAccountOperation(async isCurrent => {
+      const { user } = await authRequest(path, { method: 'PATCH', body })
+      if (!isCurrent()) return false
+      setSession(previous => ({ ...previous, user }))
+      return true
+    })
+  }
+
+  const updateName = name => updateProfile('me', { name })
+  const updatePhoto = photo => updateProfile('me/photo', { photo })
+
+  function googleChallenge(mode) {
+    return runAccountOperation(async () => (
+      authRequest('google/challenge', { method: 'POST', body: { mode } })
+    ), { requireSession: mode === 'link' })
+  }
+
+  function linkGoogle(credential, currentPassword) {
+    return runAccountOperation(async isCurrent => {
+      const { user } = await authRequest('me/google', { method: 'POST', body: { credential, currentPassword } })
+      if (!isCurrent()) return false
+      setSession(previous => ({ ...previous, user }))
+      return true
+    })
+  }
+
+  function changePassword(currentPassword, newPassword) {
+    return runAccountOperation(async isCurrent => {
+      await authRequest('me/password', { method: 'PATCH', body: { currentPassword, newPassword } })
+      return isCurrent()
+    })
+  }
+
+  return <AuthContext.Provider value={{ ...session, restore, authenticate, logout, updateName, updatePhoto, changePassword, googleChallenge, linkGoogle }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
