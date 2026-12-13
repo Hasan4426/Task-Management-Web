@@ -1,0 +1,381 @@
+openapi: 3.0.3
+info:
+  title: Task Management Web – Board members & invitations API
+  version: 1.0.0
+  description: |
+    Members and invitations part of the boards feature
+    (`server/src/features/boards/invitations.routes.js`).
+
+    **Authentication:** every endpoint needs the HttpOnly session cookie `sid`,
+    set by `POST /api/auth/login` or `POST /api/auth/register`. Browsers must send
+    requests with `credentials: 'include'`.
+
+    **CSRF:** every POST/DELETE must include the header `X-Requested-With: XMLHttpRequest`,
+    otherwise the server answers `403 CSRF_REQUIRED`.
+
+    **Errors** always have the shape `{ "error": { "code", "message", "fields?" } }`.
+
+    **Access rule:** outsiders get `404 BOARD_NOT_FOUND` (not 403), so they cannot tell
+    whether a board exists. Only the board owner manages invitations and removes other members.
+
+    Open this file in https://editor.swagger.io to browse and try it.
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+tags:
+  - name: Members
+    description: People who already belong to a board
+  - name: Board invitations
+    description: Owner side – invite, list and cancel invitations of one board
+  - name: My invitations
+    description: Invited person's side – see, accept or decline invitations sent to my email
+
+security:
+  - sessionCookie: []
+
+paths:
+  /api/boards/{boardId}/members:
+    get:
+      tags: [Members]
+      summary: List the members of a board
+      description: Any board member can call this. The owner is listed first.
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+      responses:
+        '200':
+          description: Members of the board
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items: { $ref: '#/components/schemas/Member' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/BoardNotFound' }
+
+  /api/boards/{boardId}/members/{userId}:
+    delete:
+      tags: [Members]
+      summary: Remove a member, or leave the board
+      description: |
+        - The **owner** can remove any member except themself.
+        - A **member** can only remove themself (= leave the board).
+        - The owner can never be removed; they must delete the board instead.
+
+        The removed user is also unassigned from every card on this board (`cards.assigneeIds`).
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - name: userId
+          in: path
+          required: true
+          description: Id of the member to remove (24 hex characters)
+          schema: { $ref: '#/components/schemas/ObjectId' }
+      responses:
+        '204': { description: Member removed (or you left the board) }
+        '400':
+          description: Trying to remove the owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: OWNER_CANNOT_LEAVE, message: The owner cannot be removed. Delete the board instead. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OwnerOnly' }
+        '404':
+          description: Board not found / no access, or the user is not a member
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                board:
+                  value: { error: { code: BOARD_NOT_FOUND, message: This board does not exist or you do not have access to it. } }
+                member:
+                  value: { error: { code: MEMBER_NOT_FOUND, message: This member was not found. } }
+
+  /api/boards/{boardId}/invitations:
+    get:
+      tags: [Board invitations]
+      summary: List pending invitations of a board (owner only)
+      description: Only invitations that are still `pending` and not expired, newest first.
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+      responses:
+        '200':
+          description: Pending invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitations:
+                    type: array
+                    items: { $ref: '#/components/schemas/Invitation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OwnerOnly' }
+        '404': { $ref: '#/components/responses/BoardNotFound' }
+    post:
+      tags: [Board invitations]
+      summary: Invite someone by email (owner only)
+      description: |
+        The email is trimmed and lowercased. The person does not need an account yet:
+        they will see the invitation after signing up with that email.
+        Invitations expire after **7 days**. Only one pending invitation per email per board
+        is allowed (enforced by a partial unique index, so it also holds for simultaneous requests).
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254, example: ali@example.com }
+      responses:
+        '201':
+          description: Invitation created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitation: { $ref: '#/components/schemas/Invitation' }
+        '400':
+          description: Invalid email or unexpected fields
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: VALIDATION_ERROR, message: Check the submitted fields., fields: { email: Enter a valid email address. } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OwnerOnly' }
+        '404': { $ref: '#/components/responses/BoardNotFound' }
+        '409':
+          description: Already a member, or already has a pending invitation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                member:
+                  value: { error: { code: ALREADY_MEMBER, message: This person is already a member of the board., fields: { email: Already a member. } } }
+                invited:
+                  value: { error: { code: ALREADY_INVITED, message: This person already has a pending invitation., fields: { email: Already invited. } } }
+        '415':
+          description: Body is not JSON
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/boards/{boardId}/invitations/{invitationId}:
+    delete:
+      tags: [Board invitations]
+      summary: Cancel a pending invitation (owner only)
+      description: Soft delete – the invitation is kept with status `revoked`.
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204': { description: Invitation revoked }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OwnerOnly' }
+        '404':
+          description: Board not found / no access, or invitation not pending
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: INVITATION_NOT_FOUND, message: This invitation is no longer available. }
+
+  /api/invitations:
+    get:
+      tags: [My invitations]
+      summary: List invitations sent to my email
+      description: Pending, not expired, newest first, at most 100. Includes board and inviter info for display.
+      responses:
+        '200':
+          description: My pending invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitations:
+                    type: array
+                    items: { $ref: '#/components/schemas/MyInvitation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/invitations/{invitationId}/accept:
+    post:
+      tags: [My invitations]
+      summary: Accept an invitation and join the board
+      description: |
+        Only the invited email can accept, and only while the invitation is pending and not expired.
+        The status change is a single atomic `findOneAndUpdate`, so two simultaneous accepts
+        add the member only once. If the user is already a member, accepting still succeeds.
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Joined the board
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  board: { $ref: '#/components/schemas/Board' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: Invitation not available (wrong email, expired, already answered) or board deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                invitation:
+                  value: { error: { code: INVITATION_NOT_FOUND, message: This invitation is no longer available. } }
+                board:
+                  value: { error: { code: BOARD_NOT_FOUND, message: This board no longer exists. } }
+
+  /api/invitations/{invitationId}/decline:
+    post:
+      tags: [My invitations]
+      summary: Decline an invitation
+      description: Only the invited email can decline, and only while the invitation is pending and not expired.
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204': { description: Invitation declined }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: Invitation not available
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: INVITATION_NOT_FOUND, message: This invitation is no longer available. }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+
+  parameters:
+    BoardId:
+      name: boardId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ObjectId' }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ObjectId' }
+    CsrfHeader:
+      name: X-Requested-With
+      in: header
+      required: true
+      schema: { type: string, enum: [XMLHttpRequest] }
+
+  responses:
+    Unauthenticated:
+      description: Not signed in
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: { code: UNAUTHENTICATED, message: Sign in to continue. }
+    OwnerOnly:
+      description: Signed in member, but not the board owner
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: { code: OWNER_ONLY, message: Only the board owner can do this. }
+    BoardNotFound:
+      description: Board does not exist, or you are not a member
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: { code: BOARD_NOT_FOUND, message: This board does not exist or you do not have access to it. }
+
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[a-f0-9]{24}$'
+      example: 6758a1f0c2b4e91a3d5f7a10
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string }
+            fields:
+              type: object
+              additionalProperties: { type: string }
+              description: Field name → error message
+
+    Member:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string, example: Sama }
+        email: { type: string, format: email }
+        createdAt: { type: string, format: date-time }
+        role: { type: string, enum: [owner, member] }
+        joinedAt: { type: string, format: date-time }
+
+    Invitation:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        boardId: { $ref: '#/components/schemas/ObjectId' }
+        email: { type: string, format: email }
+        status: { type: string, enum: [pending, accepted, declined, revoked, expired] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+
+    MyInvitation:
+      allOf:
+        - $ref: '#/components/schemas/Invitation'
+        - type: object
+          properties:
+            board:
+              type: object
+              properties:
+                id: { $ref: '#/components/schemas/ObjectId' }
+                title: { type: string }
+                background: { type: string, example: blue }
+            invitedBy:
+              type: object
+              properties:
+                id: { $ref: '#/components/schemas/ObjectId' }
+                name: { type: string }
+
+    Board:
+      type: object
+      description: Public board shape (see boards API for all fields)
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        title: { type: string }
+        background: { type: string }
+        ownerId: { $ref: '#/components/schemas/ObjectId' }
+        role: { type: string, enum: [owner, member] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

@@ -164,9 +164,11 @@ export function createInvitationsRouter({ database, requireAuth }) {
 
   router.post('/:invitationId/decline', requireAuth, async (req, res) => {
     const invitationId = parseObjectId(req.params.invitationId, invitationNotFound())
+    const now = new Date()
+    // Same filter as accept: an expired invitation can no longer be answered.
     const result = await BoardInvitation.updateOne(
-      { _id: invitationId, email: req.user.email, status: 'pending' },
-      { $set: { status: 'declined', respondedAt: new Date() } },
+      { _id: invitationId, email: req.user.email, status: 'pending', expiresAt: { $gt: now } },
+      { $set: { status: 'declined', respondedAt: now } },
     )
     if (result.matchedCount === 0) throw invitationNotFound()
     res.status(204).end()

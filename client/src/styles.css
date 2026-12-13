@@ -115,10 +115,29 @@ a { color: inherit; }
 .swatch { width: 40px; height: 32px; border-radius: 3px; border: 0; }
 .swatch.selected { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--blue); }
 .background-picker.compact .swatch { width: 32px; height: 26px; }
-.invitation-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.invitation { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-sunken); border: 1px solid var(--border); }
-.invitation-color { width: 32px; height: 24px; border-radius: 3px; flex-shrink: 0; }
-.invitation-text { flex: 1; }
+.section-count {
+  display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px;
+  background: #e9f2ff; color: var(--blue); font-size: 12px; text-align: center; vertical-align: middle;
+}
+.invitation-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; max-width: 720px; }
+.invitation {
+  display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 8px;
+  background: var(--surface); box-shadow: 0 1px 1px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31);
+}
+/* Small board thumbnail with the board's colour and first letter, like Trello's board icons */
+.invitation-board {
+  width: 48px; height: 40px; border-radius: 4px; flex-shrink: 0; display: flex; align-items: center;
+  justify-content: center; color: #fff; font-weight: 700; font-size: 18px;
+}
+.invitation-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.invitation-line { display: flex; align-items: center; gap: 6px; color: var(--text-subtle); }
+.invitation-board-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invitation-error { margin: 4px 0 0; }
+.invitation-actions { display: flex; gap: 8px; flex-shrink: 0; }
+@media (max-width: 560px) {
+  .invitation { flex-wrap: wrap; }
+  .invitation-actions { width: 100%; justify-content: flex-end; }
+}
 
 .board-page { flex: 1; display: flex; flex-direction: column; color: #fff; min-height: 0; }
 .board-page-empty { align-items: center; justify-content: center; background: var(--surface-sunken); color: var(--text); }
