@@ -4,7 +4,7 @@ import { BoardMember } from './models/BoardMember.js'
 import { requireAuth } from './middleware/auth.js'
 
 // Real-time board updates.
-// REST routes still do every change. After a change succeeds, the route calls notifyBoard()
+// REST routes still do every change. After a change succeeds, the route calls toBoard() or toUser()
 // and everyone viewing that board receives an event and updates their screen.
 
 const boardRoom = (boardId) => `board:${boardId}`
