@@ -1,5 +1,7 @@
 import { createServer } from 'node:http'
-import { createApp } from './app.js'
+import { access } from 'node:fs/promises'
+import { join } from 'node:path'
+import { clientDist, createApp } from './app.js'
 import { loadConfig } from './config.js'
 import { connectDatabase } from './database.js'
 import { logFailure } from './errors.js'
@@ -16,6 +18,11 @@ async function start() {
     return
   }
 
+  if (config.serveClient) {
+    await access(join(clientDist, 'index.html')).catch(() => {
+      throw new Error('The frontend build is missing. Run npm run build --prefix client before starting the server.')
+    })
+  }
   const database = await connectDatabase(config)
   try {
     const app = createApp({ config, database, registerRoutes })

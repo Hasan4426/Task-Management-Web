@@ -18,7 +18,7 @@ export function useRealtime(handlers, { boardId, enabled = true } = {}) {
     // Unit tests run without a server, so no connection there.
     if (!enabled || import.meta.env.MODE === 'test') return undefined
 
-    const socket = io(API_BASE, { withCredentials: true })
+    const socket = io(API_BASE || undefined, { withCredentials: true })
     let connectedBefore = false
 
     socket.on('connect', () => {

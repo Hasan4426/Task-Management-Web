@@ -3,10 +3,14 @@ import session from 'express-session'
 import MongoStore from 'connect-mongo'
 import cors from 'cors'
 import helmet from 'helmet'
+import { fileURLToPath } from 'node:url'
 import { createAuthRouter } from './features/auth/auth.routes.js'
 import { requireAuth } from './middleware/auth.js'
 import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from './config.js'
 import { ApiError, logFailure, sendError } from './errors.js'
+
+export const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url))
+const googleIdentityUrl = 'https://accounts.google.com/gsi/'
 
 const bodyErrors = new Map([
   ['entity.parse.failed', new ApiError(400, 'INVALID_JSON', 'The request body contains invalid JSON.')],
@@ -43,7 +47,22 @@ export function createApp({ config, database, logger = console, registerRoutes }
   app.locals.requireAuth = [loadSession, requireAuth]
   app.locals.loadSession = loadSession // also used to sign in real-time (Socket.IO) connections
 
-  app.use(helmet({ strictTransportSecurity: config.production ? undefined : false }))
+  const directives = {}
+  const googleOnClient = config.serveClient && config.googleClientId
+  if (config.serveClient) {
+    directives.connectSrc = ["'self'", ...Array.from(config.allowedOrigins, (origin) => origin.replace(/^http/, 'ws'))]
+  }
+  if (googleOnClient) {
+    directives.connectSrc.push(googleIdentityUrl)
+    directives.scriptSrc = ["'self'", googleIdentityUrl + 'client']
+    directives.frameSrc = ["'self'", googleIdentityUrl]
+    directives.styleSrc = ["'self'", "'unsafe-inline'", googleIdentityUrl + 'style']
+  }
+  app.use(helmet({
+    contentSecurityPolicy: { directives },
+    crossOriginOpenerPolicy: googleOnClient ? { policy: 'same-origin-allow-popups' } : undefined,
+    strictTransportSecurity: config.production ? undefined : false,
+  }))
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     res.vary('Origin')
@@ -85,7 +104,12 @@ export function createApp({ config, database, logger = console, registerRoutes }
   app.use('/api/auth', createAuthRouter({ config, database, loadSession, logger }))
   registerRoutes?.(app)
 
-  app.use((_req, res) => sendError(res, new ApiError(404, 'NOT_FOUND', 'The requested endpoint was not found.')))
+  const notFound = (_req, res) => sendError(res, new ApiError(404, 'NOT_FOUND', 'The requested endpoint was not found.'))
+  if (config.serveClient) {
+    app.use(['/api', '/socket.io'], notFound)
+    app.use(express.static(clientDist))
+  }
+  app.use(notFound)
   app.use((error, _req, res, next) => {
     if (res.headersSent) return next(error)
     if (error instanceof ApiError) return sendError(res, error)

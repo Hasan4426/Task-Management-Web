@@ -541,6 +541,34 @@ test('production emits Secure, HttpOnly, SameSite=None cookies behind an explici
   assert.ok(accepted.headers['strict-transport-security'])
 })
 
+test('Render production configuration accepts the service origin and secure proxy sessions', async () => {
+  const renderOrigin = 'https://board-demo.onrender.com'
+  const production = loadConfig({
+    ...env,
+    NODE_ENV: 'production',
+    ALLOWED_ORIGINS: undefined,
+    RENDER_EXTERNAL_URL: renderOrigin,
+    SERVE_CLIENT: 'true',
+    TRUST_PROXY: '1',
+  })
+  assert.equal(production.trustProxy, 1)
+  assert.deepEqual([...production.allowedOrigins], [renderOrigin])
+  const app = createApp({ config: production, database, logger })
+  const details = account()
+  const registration = () => request(app).post('/api/auth/register')
+    .set('Origin', renderOrigin)
+    .set('X-Requested-With', 'XMLHttpRequest')
+    .send(details)
+  publicError(await registration(), 403, 'HTTPS_REQUIRED')
+  const accepted = await registration()
+    .set('X-Forwarded-Proto', 'https')
+    .set('X-Forwarded-For', '192.0.2.24')
+    .expect(201)
+  assert.match(accepted.headers['set-cookie'][0], /; Secure; SameSite=Lax/i)
+  assert.match(accepted.headers['content-security-policy'], /wss:\/\/board-demo\.onrender\.com/)
+  publicError(await request(app).get('/api/unknown'), 404, 'NOT_FOUND')
+})
+
 test('readiness failure returns 503 without exposing database details', async () => {
   const unavailable = {
     ...database,

@@ -65,10 +65,31 @@ feature areas remain unimplemented; boards and cards folders are placeholders.
 
 ## Automated checks
 
-`.github/workflows/backend-ci.yml` runs Node.js 26 backend tests against an isolated
-MongoDB 9.0.8 service on relevant feature/fix branch pushes and pull requests targeting
-`develop` or `main`. It uses the same `npm ci` and `npm test` commands as local development.
-No deployment occurs in this workflow.
+`.github/workflows/backend-ci.yml` runs the client tests, production build, and backend
+integration tests on Node.js 26. The backend job uses an isolated MongoDB 9.0.8
+service. Checks run on pushes to `develop`, `main`, and feature/fix branches, and on
+pull requests targeting `develop` or `main`.
+
+## Deployment
+
+Render runs one web service that serves the React build, Express API, and Socket.IO.
+The [Render Blueprint](render.yaml) deploys `main` after its GitHub checks pass and
+uses `/api/health` for MongoDB readiness. Test features on `develop`, keep its
+database separate from the deployed database, and promote tested commits to `main`.
+
+For the first deployment, create an Atlas Free cluster near the Render region
+(Frankfurt in the Blueprint) and give the app's Atlas database user `readWrite`
+on `webdev_demo`. Add the Render service's outbound IP ranges to Atlas's IP access
+list. Import the Blueprint from `main` and supply `MONGODB_URI` and
+`SESSION_SECRET` in Render. Generate the session secret with
+`openssl rand -hex 32`. Once the service and Atlas are connected, check the health
+endpoint, sign-in and session restoration, and live board updates in two browsers.
+[Render and Atlas setup](https://render.com/docs/connect-to-mongodb-atlas).
+
+The default allowed origin is the service's Render HTTPS URL. Set
+`ALLOWED_ORIGINS` explicitly when adding a custom domain. To enable Google sign-in,
+register the deployed HTTPS origin in Google Cloud and set the same web client ID
+as `VITE_GOOGLE_CLIENT_ID` for the build and `GOOGLE_CLIENT_ID` for the server.
 
 ## Team workflow
 

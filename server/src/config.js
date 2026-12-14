@@ -22,7 +22,7 @@ export function loadConfig(env = process.env) {
     throw invalid('SESSION_SECRET', 'must be a random 32-byte value encoded as 64 hexadecimal characters.')
   }
 
-  const allowedOrigins = (env.ALLOWED_ORIGINS ?? (production ? '' : 'http://localhost:5173'))
+  const allowedOrigins = (env.ALLOWED_ORIGINS ?? (production ? env.RENDER_EXTERNAL_URL ?? '' : 'http://localhost:5173'))
     .split(',')
     .map((origin) => origin.trim())
   for (const origin of allowedOrigins) {
@@ -45,9 +45,14 @@ export function loadConfig(env = process.env) {
   }
 
   const proxy = env.TRUST_PROXY ?? 'false'
-  const trustProxy = proxy === 'false' ? false : proxy.split(',').map((address) => address.trim())
-  if (trustProxy && trustProxy.some((address) => !isIP(address) || address.includes('%'))) {
-    throw invalid('TRUST_PROXY', 'must be false or a comma-separated list of trusted proxy IP addresses.')
+  let trustProxy = false
+  if (proxy === '1') {
+    trustProxy = 1
+  } else if (proxy !== 'false') {
+    trustProxy = proxy.split(',').map((address) => address.trim())
+    if (trustProxy.some((address) => !isIP(address) || address.includes('%'))) {
+      throw invalid('TRUST_PROXY', 'must be false, 1 for one trusted proxy hop, or a comma-separated list of trusted proxy IP addresses.')
+    }
   }
 
   const mongodbUri = env.MONGODB_URI ?? (production ? '' : 'mongodb://127.0.0.1:27017')
@@ -73,6 +78,7 @@ export function loadConfig(env = process.env) {
     host,
     port,
     production,
+    serveClient: env.SERVE_CLIENT === 'true',
     mongodbUri,
     mongodbDb,
     googleClientId,

@@ -1,12 +1,10 @@
-name: Backend CI
+name: Application CI
 
 on:
   push:
     branches: [main, develop, 'feature/**', 'fix/**']
-    paths: ['server/**', '.github/workflows/backend-ci.yml']
   pull_request:
     branches: [main, develop]
-    paths: ['server/**', '.github/workflows/backend-ci.yml']
   workflow_dispatch:
 
 permissions:
@@ -17,6 +15,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  frontend-tests:
+    name: Frontend tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Run frontend tests
+        run: npm test
+      - name: Build the frontend
+        run: npm run build
+
   backend-tests:
     name: Backend integration tests
     runs-on: ubuntu-24.04
@@ -45,7 +68,7 @@ jobs:
       - name: Set up Node.js 26 LTS
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '26'
+          node-version: '26.14.0'
           cache: npm
           cache-dependency-path: server/package-lock.json
       - name: Install backend dependencies

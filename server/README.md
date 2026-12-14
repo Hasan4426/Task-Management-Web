@@ -129,10 +129,11 @@ Environment variables override `.env` values. The example file contains developm
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017`; required explicitly in production |
 | `MONGODB_DB` | `webdev_auth`; required explicitly in production |
 | `SESSION_SECRET` | Required, at least 32 bytes; production requires a random 32-byte secret encoded as 64 hex characters |
-| `ALLOWED_ORIGINS` | `http://localhost:5173`; comma-separated exact origins; explicit HTTPS origins required in production |
+| `ALLOWED_ORIGINS` | `http://localhost:5173` locally; defaults to `RENDER_EXTERNAL_URL` on Render in production; otherwise set exact HTTPS origins explicitly in production |
 | `SESSION_COOKIE_SECURE` | `false` locally; defaults to and must be `true` in production |
 | `SESSION_COOKIE_SAME_SITE` | `lax`; accepts `strict` or `none`; `none` requires Secure |
-| `TRUST_PROXY` | `false`; otherwise a comma-separated list of exact trusted proxy IP addresses |
+| `TRUST_PROXY` | `false`, `1` for Render's single proxy hop, or a comma-separated list of exact trusted proxy IP addresses |
+| `SERVE_CLIENT` | `false`; set `true` to serve the compiled React frontend |
 | `GOOGLE_CLIENT_ID` | Optional Google OAuth web client ID. Enables Google sign-in and profile linking. |
 
 Keep the signing secret stable across restarts so existing sessions continue working. Changing it invalidates existing cookies. Configuration validates the format, but cannot prove randomness. Keep secrets outside Git and never paste them into chat.
@@ -179,6 +180,11 @@ For JSON mutations, add an appropriately bounded `express.json()` parser to the 
 
 The supported initial topology is one Node process. Rate-limit counters are in memory and reset on restart; use a shared store before multiple workers/replicas. Sessions persist in MongoDB.
 
-The provided entrypoint listens over HTTP. Production therefore requires an HTTPS reverse proxy with its exact IPs configured in `TRUST_PROXY`, a restricted authenticated MongoDB account, persistent storage and exact frontend origins. The proxy must overwrite forwarding headers and restrict direct access around it. Without trusted HTTPS forwarding, production auth mutations fail closed with `HTTPS_REQUIRED`.
+The entrypoint listens over HTTP behind an HTTPS reverse proxy. Configure
+`TRUST_PROXY` with the proxy IP addresses or use `1` for Render's single-proxy
+setup. The proxy must overwrite forwarding headers and restrict direct access
+around it. Set `SERVE_CLIENT=true` to serve the compiled React frontend from the
+same origin. See the [deployment instructions](../README.md#deployment) for Atlas
+and the Render configuration.
 
 Social sign-in, email verification, password recovery and two-factor authentication are outside this version's scope.
