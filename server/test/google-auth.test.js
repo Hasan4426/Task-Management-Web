@@ -92,6 +92,13 @@ test('Google sign-in is disabled without a client ID and requires the mutation h
   await post(request(enabled), 'google/challenge', { mode: 'link' }).expect(401)
 })
 
+test('the hosted Google sign-in page sends the site origin on cross-origin requests', async () => {
+  const hosted = createApp({ config: { ...config, serveClient: true }, database })
+  const apiOnly = createApp({ config, database })
+  await request(hosted).get('/api/health').expect('Referrer-Policy', 'strict-origin-when-cross-origin')
+  await request(apiOnly).get('/api/health').expect('Referrer-Policy', 'no-referrer')
+})
+
 test('Google-only registration starts a local session and later sign-ins use the stable subject', async (t) => {
   const app = testApp(t)
   const browser = request.agent(app)

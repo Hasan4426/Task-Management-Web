@@ -61,6 +61,7 @@ export function createApp({ config, database, logger = console, registerRoutes }
   app.use(helmet({
     contentSecurityPolicy: { directives },
     crossOriginOpenerPolicy: googleOnClient ? { policy: 'same-origin-allow-popups' } : undefined,
+    referrerPolicy: googleOnClient ? { policy: 'strict-origin-when-cross-origin' } : undefined,
     strictTransportSecurity: config.production ? undefined : false,
   }))
   app.use('/api', (req, res, next) => {
