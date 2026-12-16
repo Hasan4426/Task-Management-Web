@@ -22,6 +22,8 @@ export const listBoardInvitations = (boardId) => apiRequest(`/api/boards/${board
 export const inviteToBoard = (boardId, email) => apiRequest(`/api/boards/${boardId}/invitations`, { method: 'POST', body: { email } })
 export const cancelInvitation = (boardId, invitationId) =>
   apiRequest(`/api/boards/${boardId}/invitations/${invitationId}`, { method: 'DELETE' })
+export const resendInvitation = (boardId, invitationId) =>
+  apiRequest(`/api/boards/${boardId}/invitations/${invitationId}/resend`, { method: 'POST' })
 
 export const listMyInvitations = (signal) => apiRequest('/api/invitations', { signal })
 export const acceptInvitation = (invitationId) => apiRequest(`/api/invitations/${invitationId}/accept`, { method: 'POST' })

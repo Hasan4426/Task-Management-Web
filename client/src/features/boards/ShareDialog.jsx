@@ -1,9 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Avatar from '../../components/Avatar.jsx'
-import { cancelInvitation, inviteToBoard, listBoardInvitations, removeMember } from './boardsApi.js'
+import { cancelInvitation, inviteToBoard, listBoardInvitations, removeMember, resendInvitation } from './boardsApi.js'
 
 // Same rule the server uses (boards.shared.js), so obvious typos are caught before sending.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MAX_EMAILS = 10
+
+// "a@x.com, b@x.com; c@x.com" → ['a@x.com', 'b@x.com', 'c@x.com'] (lowercase, no repeats)
+function splitEmails(text) {
+  const emails = text.split(/[\s,;]+/).map((e) => e.toLowerCase()).filter(Boolean)
+  return [...new Set(emails)]
+}
 
 export default function ShareDialog({ board, members, currentUser, onMembersChanged, onLeft, onClose }) {
   const isOwner = board.role === 'owner'
@@ -44,23 +51,60 @@ export default function ShareDialog({ board, members, currentUser, onMembersChan
 
   async function handleInvite(event) {
     event.preventDefault()
-    const address = email.trim()
-    if (!address || busy) return
-    if (!EMAIL_PATTERN.test(address)) {
-      setEmailError('Enter a valid email address.')
+    const emails = splitEmails(email)
+    if (emails.length === 0 || busy) return
+    if (emails.length > MAX_EMAILS) {
+      setEmailError(`You can invite up to ${MAX_EMAILS} people at once.`)
+      return
+    }
+    // Check every address first, so nothing is sent if one of them has a typo.
+    const invalid = emails.filter((address) => !EMAIL_PATTERN.test(address))
+    if (invalid.length > 0) {
+      setEmailError(`Not a valid email: ${invalid.join(', ')}`)
       return
     }
     setBusy('invite')
     setEmailError('')
     setMessage({ type: '', text: '' })
+
+    // One request per email, one after another. Each one can succeed or fail on its own.
+    const sent = []
+    const failed = []
+    for (const address of emails) {
+      try {
+        const { invitation } = await inviteToBoard(board.id, address)
+        sent.push(invitation)
+      } catch (failure) {
+        failed.push({ address, reason: failure.fields?.email ?? failure.message })
+      }
+    }
+    setBusy('')
+    setInvitations((list) => [...sent.reverse(), ...list])
+
+    // A single email keeps the old behaviour: its error is shown under the field.
+    if (emails.length === 1 && failed.length === 1) {
+      setEmailError(failed[0].reason)
+      return
+    }
+    // Keep only the addresses that failed in the field, so they can be fixed and sent again.
+    setEmail(failed.map((f) => f.address).join(', '))
+    const sentText = sent.length === 1 ? `Invitation sent to ${sent[0].email}.`
+      : sent.length > 1 ? `${sent.length} invitations sent.` : ''
+    const failedText = failed.map((f) => `${f.address}: ${f.reason}`).join(' ')
+    setMessage(failed.length > 0
+      ? { type: 'error', text: [sentText, `Not sent: ${failedText}`].filter(Boolean).join(' ') }
+      : { type: 'success', text: sentText })
+  }
+
+  async function handleResend(invitation) {
+    setBusy(invitation.id)
+    setMessage({ type: '', text: '' })
     try {
-      const { invitation } = await inviteToBoard(board.id, address)
-      setInvitations((list) => [invitation, ...list])
-      setEmail('')
-      setMessage({ type: 'success', text: `Invitation sent to ${invitation.email}.` })
+      const { invitation: updated } = await resendInvitation(board.id, invitation.id)
+      setInvitations((list) => list.map((i) => (i.id === updated.id ? updated : i)))
+      setMessage({ type: 'success', text: `Invitation to ${updated.email} extended for 7 more days.` })
     } catch (failure) {
-      if (failure.fields?.email) setEmailError(failure.fields.email)
-      else setMessage({ type: 'error', text: failure.message })
+      setMessage({ type: 'error', text: failure.message })
     } finally {
       setBusy('')
     }
@@ -120,13 +164,14 @@ export default function ShareDialog({ board, members, currentUser, onMembersChan
 
       {isOwner && <form className="invite-form" onSubmit={handleInvite} noValidate>
         <div className="invite-field">
-          <label className="visually-hidden" htmlFor="invite-email">Email address</label>
+          <label className="visually-hidden" htmlFor="invite-email">Email addresses</label>
           <input
             id="invite-email"
             ref={input}
-            type="email"
+            type="text"
+            inputMode="email"
             className="text-input"
-            placeholder="Email address"
+            placeholder="Emails, separated by commas"
             autoComplete="off"
             value={email}
             aria-invalid={Boolean(emailError)}
@@ -208,10 +253,17 @@ export default function ShareDialog({ board, members, currentUser, onMembersChan
               <strong>{invitation.email}</strong>
               <span className="muted">Invited • expires {new Date(invitation.expiresAt).toLocaleDateString()}</span>
             </span>
-            <button type="button" className="button subtle small" disabled={busy === invitation.id}
-              onClick={() => handleCancel(invitation)}>
-              {busy === invitation.id ? 'Cancelling…' : 'Cancel invite'}
-            </button>
+            <span className="invitation-row-actions">
+              <button type="button" className="button subtle small" disabled={busy === invitation.id}
+                aria-label={`Resend invitation to ${invitation.email}`}
+                onClick={() => handleResend(invitation)}>
+                Resend
+              </button>
+              <button type="button" className="button subtle small" disabled={busy === invitation.id}
+                onClick={() => handleCancel(invitation)}>
+                {busy === invitation.id ? 'Working…' : 'Cancel invite'}
+              </button>
+            </span>
           </li>)}
         </ul>}
       </div>

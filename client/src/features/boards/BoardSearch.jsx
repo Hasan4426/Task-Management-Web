@@ -11,6 +11,7 @@ export default function BoardSearch() {
   const [state, setState] = useState({ status: 'idle', boards: [], error: '' })
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1) // highlighted result for keyboard use
+  const [filter, setFilter] = useState('all') // 'all' | 'shared'
   const wrapper = useRef(null)
 
   // Wait until typing pauses, then search. A newer search cancels the older request.
@@ -51,8 +52,16 @@ export default function BoardSearch() {
     navigate(`/b/${board.id}`)
   }
 
+  // "Shared with you" = boards where I am a member but not the owner.
+  const results = filter === 'shared' ? state.boards.filter((board) => board.role === 'member') : state.boards
+
+  function chooseFilter(next) {
+    setFilter(next)
+    setActive(-1)
+  }
+
   function onKeyDown(event) {
-    const count = state.boards.length
+    const count = results.length
     if (event.key === 'Escape') {
       setOpen(false)
       event.currentTarget.blur()
@@ -65,7 +74,7 @@ export default function BoardSearch() {
       setActive((index) => (index <= 0 ? count - 1 : index - 1))
     } else if (event.key === 'Enter' && count) {
       event.preventDefault()
-      openBoard(state.boards[active >= 0 ? active : 0])
+      openBoard(results[active >= 0 ? active : 0])
     }
   }
 
@@ -90,11 +99,23 @@ export default function BoardSearch() {
     />
     {showDropdown && <div className="popover board-search-popover">
       <p className="menu-label">Boards</p>
+      <div className="board-search-filters" role="group" aria-label="Filter results">
+        {[['all', 'All'], ['shared', 'Shared with me']].map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={filter === value}
+            className={'board-search-filter' + (filter === value ? ' active' : '')}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => chooseFilter(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
       {state.status === 'loading' && state.boards.length === 0 && <p className="muted" role="status">Searching…</p>}
       {state.status === 'error' && <p className="form-error" role="alert">{state.error}</p>}
-      {state.status === 'ready' && state.boards.length === 0 && <p className="muted" role="status">No boards match “{query.trim()}”.</p>}
-      {state.boards.length > 0 && <ul id="board-search-results" className="board-search-results" role="listbox" aria-label="Board results">
-        {state.boards.map((board, index) => (
+      {state.status === 'ready' && results.length === 0 && <p className="muted" role="status">
+        {filter === 'shared' ? 'No shared boards match' : 'No boards match'} “{query.trim()}”.
+      </p>}
+      {results.length > 0 && <ul id="board-search-results" className="board-search-results" role="listbox" aria-label="Board results">
+        {results.map((board, index) => (
           <li key={board.id} id={`board-search-result-${index}`} role="option" aria-selected={index === active}
             className={'board-search-result' + (index === active ? ' active' : '')}
             onMouseDown={(event) => event.preventDefault()}
