@@ -27,6 +27,7 @@ Also built **board search** and **real-time board updates**.
 - **Resend invitation** (`POST /api/boards/:boardId/invitations/:invitationId/resend`): owner gives a pending invitation 7 more days.
 - **Fix:** card `timestamps` was passed as an ignored third `Schema` argument, so creating or listing cards returned 500.
 - **Tests:** `server/test/realtime.test.js` (search, socket sign-in, membership check, live events, resend).
+- **Frontend tests:** `client/src/features/boards/sharing.test.jsx` (Share dialog: bulk invite, typos, resend, cancel, leave, Escape; invitations list: accept, decline, errors; board search: filter, keyboard, no results).
 
 ## Frontend
 - **Share dialog** (`client/src/features/boards/ShareDialog.jsx`), redesigned to look like Trello:
