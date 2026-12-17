@@ -72,7 +72,7 @@ export function CardsProvider({ boardId, children }) {
     if (!title.trim() || !listId) return false
     try {
       const card = await createCard(boardId, { title, listId })
-      setCards((prev) => [...prev, card])
+      setCards((prev) => (prev.some((c) => c.id === card.id) ? prev : [...prev, card]))//so duplicates dont happen
       setError('')
       return true
     } catch (err) {
