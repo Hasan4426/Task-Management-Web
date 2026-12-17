@@ -10,13 +10,14 @@ const cardSchema = new mongoose.Schema(
     listId: { type: ObjectId, required: true },
     statusId: ObjectId,
     type: {
-    type: String, enum: ['task', 'story', 'subtask'],default: 'task'},
+    type: String, enum: ['task', 'story', 'subtask','bug'],default: 'task'},
     priority: {type: String, enum: ['low', 'medium', 'high'],default: 'medium'},
     dueDate: { type: Date, default: null },
     parentId: { type: ObjectId, default: null },
     rank: { type: Number, default: 0 },
-    assigneeIds: [ObjectId],
+    assigneeId: [ObjectId],
   },
-  { collection: 'cards', versionKey: false, timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } },
+  { collection: 'cards', versionKey: false },
+  { timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } }
 )
 export const Card = mongoose.model('Card', cardSchema)

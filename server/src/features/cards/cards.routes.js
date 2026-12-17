@@ -3,10 +3,17 @@ import { Router } from 'express'
 import { Card } from '../../models/Card.js'
 import { Board } from '../../models/Board.js'
 import { List } from '../../models/List.js'
-import { requireBoardMember } from '../../middleware/boardAccess.js'
+import { User } from '../../models/User.js'
+import { Comment } from '../../models/Comment.js'
+import { requireBoardMember} from '../../middleware/boardAccess.js'
+import { BoardMember } from '../../models/BoardMember.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { publicCard } from './cards.shared.js'
 import { normalizeTransition } from '../boards/boards.shared.js'
+import { realtimeOf } from '../../realtime.js'
+import { ObjectId } from 'mongodb'
+const CARD_TYPES = ['task', 'bug', 'story']
+
 
 export function createCardsRouter({ requireAuth }) {
   const router = Router({ mergeParams: true })
@@ -22,12 +29,60 @@ export function createCardsRouter({ requireAuth }) {
     return await List.findOne({ boardId, statusId }).lean()
   }
 
+ //the information the frontend recives
+    function publicComment(c) {
+    const author = c.authorId
+    return {
+      id: String(c._id),
+      cardId: String(c.cardId),
+      authorId: author ? String(author._id) : null,
+      authorName: author?.name || author?.email || 'Unknown',
+      text: c.text,
+      createdAt: c.createdAt,
+    }
+  }
+    // The logged-in user's id. Check where your requireAuth stores the user.
+  const currentUserId = (req) => String(req.user.id ?? req.user._id)
+
+    function dueDateProblem(value) {
+    if (!value) return null
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return 'Invalid due date'
+    const today = new Date()
+    today.setUTCHours(0, 0, 0, 0)
+    return date < today ? 'Due date cannot be in the past' : null
+  } 
+
+  async function checkAssignees(assigneeIds,boardId){
+
+    if(!Array.isArray(assigneeIds)) {
+      return { error: 'assigneeIds must be an array' }
+    }
+  
+    // Check that every ID is valid
+  for (const id of assigneeIds) {
+    if (typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) {
+      return { error: 'Invalid assignee ID' }
+    }
+  }
+  // Remove duplicate IDs
+  const uniqueIds = [...new Set(
+    assigneeIds.map(id => id.toLowerCase())
+  )] 
+  //get list of members assigned to board and wants to assigned to this card
+    const members = await BoardMember.find({boardId, userId:{$in: assigneeIds}})
+    const foundIds = new Set(members.map((m) => m.userId.toString()))
+  // Check if every requested user was found
+  if (foundIds.size !== uniqueIds.length) {
+    return { error: 'One or more assignee IDs are not members of the board' }
+  }
+    return {assigneeId:uniqueIds}
+
+  }
+
   //get all cards in a board
   router.get('/', member, async (req, res) => {
-    const cards = await Card.find({
-      boardId: req.board._id
-    }).sort('createdAt')
-
+    const cards = await Card.find({boardId: req.board._id}).sort('createdAt')
     res.status(200).json({ cards: cards.map(publicCard) })
   })
 
@@ -36,6 +91,9 @@ export function createCardsRouter({ requireAuth }) {
     const board = req.board
     const title = req.body.title?.trim()
     const type = req.body.type || 'task'
+    if (type !== 'subtask' && !CARD_TYPES.includes(type)) {
+      return res.status(400).json({ message: 'Invalid card type' })
+    }
     if (!title) {
       return res.status(400).json({ message: 'Title is required to create a card' })
     }
@@ -47,7 +105,12 @@ export function createCardsRouter({ requireAuth }) {
     if (!list) {
       return res.status(404).json({ message: 'List not found' })
     }
-
+    const dueProblem = dueDateProblem(req.body.dueDate)
+    if (dueProblem) return res.status(400).json({ message: dueProblem })
+    const validated=await checkAssignees(req.body.assigneeId||[],board._id)
+    //assignesid=validated.assigneeId
+    if (validated.error) 
+      return res.status(400).json({ message: validated.error })
     let parentCard = null
 
     if (type === 'subtask') {
@@ -77,13 +140,14 @@ export function createCardsRouter({ requireAuth }) {
       boardId: board._id,
       listId: list._id,
       statusId: list.statusId,
+      assigneeId: validated.assigneeId,
       type,
       priority: req.body.priority || 'medium',
       dueDate: req.body.dueDate || null,
       parentId: parentCard ? parentCard._id : null,
       rank: 0
     })
-
+    realtimeOf(req)?.toBoard(board._id, 'card:created', { card: publicCard(card) })
     res.status(201).json({ card: publicCard(card) })
   })
 
@@ -92,7 +156,7 @@ export function createCardsRouter({ requireAuth }) {
     const { cardId } = req.params
     const body = req.body
 
-    const editable = ['title','description','dueDate','priority','listId','statusId','rank']
+    const editable = ['title','description','dueDate','priority','listId','statusId','rank','assigneeId','type']
 
     const updates = {}
 
@@ -100,6 +164,9 @@ export function createCardsRouter({ requireAuth }) {
       if (body[field] !== undefined) {
         updates[field] = body[field]
       }
+    }
+    if (updates.type !== undefined && !CARD_TYPES.includes(updates.type)) {
+      return res.status(400).json({ message: 'Invalid card type' })
     }
      /* if (req.body.title !== undefined) updates.title = req.body.title;
     if (req.body.description !== undefined) updates.description = req.body.description;
@@ -119,8 +186,18 @@ export function createCardsRouter({ requireAuth }) {
     if (updates.dueDate === '') {
       updates.dueDate = null
     }
-
+    const dueProblem = dueDateProblem(updates.dueDate)
+    if (dueProblem) return res.status(400).json({ message: dueProblem })
+    if(updates.assigneeId !== undefined){
+      const result =await checkAssignees(updates.assigneeId,req.board._id)
+       if (result.error) 
+        return res.status(400).json({ message: result.error })
+      
+      updates.assigneeId=result.assigneeId
+    
+   
     // Determine the destination list and status.
+    }
     let destinationStatusId = null
 
     if (updates.listId !== undefined) {
@@ -193,7 +270,7 @@ export function createCardsRouter({ requireAuth }) {
     if (!updatedCard) {
       return res.status(404).json({ message: 'Card not found' })
     }
-
+    realtimeOf(req)?.toBoard(req.board._id, 'card:updated', { card: publicCard(updatedCard) })
     res.status(200).json({ card: publicCard(updatedCard) })
   })
 
@@ -205,8 +282,89 @@ export function createCardsRouter({ requireAuth }) {
       return res.status(404).json({ message: 'Card not found' })
     }
     await Card.deleteMany({parentId: card._id}) //delete subtasks (delete all whose parent is this id)
+    await Comment.deleteMany({ cardId: card._id }) // delete all comments assoisated with it
+    realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId })
     res.status(200).json({ message: 'Card deleted successfully' })
   })
 
+  // router.get('/assignees', member, async (req, res) => {
+  //   const boardId = req.board._id
+  //   const members = await BoardMember.find({boardId}).populate('userId', 'name email').lean()//lean returns normal javascript objects instead of mongoose
+  //   //populate add the name and email fields to members 
+  //   const assignees = members.filter(member => member.userId).map(member => ({  //filter out members witho deleted user ids
+  //     _id: String(member.userId.id),
+  //     name: member.userId.name || member.userId.email || "Anonymous",
+  //   }))
+  //   res.status(200).json({ assignees })
+  // })
+router.get('/assignees', member, async (req, res) => {
+  // 1. who belongs to this board
+  const memberships = await BoardMember.find({ boardId: req.board._id }).lean()
+
+  // 2. look those users up directly
+  const users = await User.find(
+    { _id: { $in: memberships.map((m) => m.userId) } },
+    'name email'
+  ).lean()
+
+  // 3. send them with the field names the frontend reads
+  const assignees = users.map((u) => ({
+    id: String(u._id),                  // "id", not "_id"
+    name: u.name || u.email || 'Anonymous',
+  }))
+  res.status(200).json({ assignees })
+})
+
+
+
+
+//get comments 
+  router.get('/:cardId/comments', member, async(req,res)=>{
+    //if the card it belongs to with the same board
+    const card = await Card.findOne({_id:req.params.cardId,boardId:req.board._id})
+    if(!card)
+      return res.status(404).json({message:'Card not found'})
+    // get comments and sort them
+    const comments = await Comment.find({cardId:card._id}).sort('-CreatedAt').populate('authorId', 'name email')
+    res.status(200).json({ comments: comments.map(publicComment) })
+
+  })
+  //add a comment 
+  router.post('/:cardId/comments',member ,readJson,requireJson , async(req,res)=>{
+    const card = await Card.findOne({_id:req.params.cardId,boardId:req.board._id})
+    if(!card)
+      return res.status(404).json({message:'Card not found'})
+
+  
+    const text = req.body.text?.trim()
+    if(!text)
+     return res.status(400).json({message:'No comment '})
+    const comment= await Comment.create({
+     boardId: req.board._id,
+      cardId: card._id,
+      authorId: currentUserId(req), // from the login, never from the request body
+      text,
+     })
+  await comment.populate('authorId', 'name email')
+    realtimeOf(req)?.toBoard(req.board._id, 'comment:created', { comment: publicComment(comment) })
+    res.status(201).json({ comment: publicComment(comment) })
+
+  })
+
+  //delete comment
+  router.delete('/:cardId/comments/:commentId',member ,async(req,res)=>{
+    const comment = await Comment.findOne({
+      _id: req.params.commentId,
+      cardId: req.params.cardId,
+      boardId: req.board._id,
+    })
+    if (!comment) return res.status(404).json({ message: 'Comment not found' })
+    if (String(comment.authorId) !== currentUserId(req)) {
+      return res.status(403).json({ message: 'You can only delete your own comments' })
+    }
+    await comment.deleteOne()
+    realtimeOf(req)?.toBoard(req.board._id, 'comment:deleted', { cardId: req.params.cardId, commentId: req.params.commentId })
+    res.status(200).json({ message: 'Comment deleted' })
+  })
   return router
 }

@@ -21,7 +21,10 @@ export async function updateCard(boardId, cardId, updates) {
   })
   return data.card
 }
-
+export async function getAssignees(boardId){
+  const data = await apiRequest(`/api/boards/${boardId}/cards/assignees`,)
+  return data.assignees
+}
 export async function deleteCard(boardId, cardId) {
   return apiRequest(`/api/boards/${boardId}/cards/${cardId}`, {
     method: 'DELETE',

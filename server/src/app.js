@@ -115,6 +115,7 @@ export function createApp({ config, database, logger = console, registerRoutes }
     if (res.headersSent) return next(error)
     if (error instanceof ApiError) return sendError(res, error)
     if (bodyErrors.has(error.type)) return sendError(res, bodyErrors.get(error.type))
+    console.error(error.stack) 
     logFailure(logger, 'request_failed', error)
     return sendError(res, new ApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred.'))
   })
