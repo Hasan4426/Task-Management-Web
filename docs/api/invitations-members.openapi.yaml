@@ -34,7 +34,7 @@ info:
     | server → client | `members:changed` | `{ boardId }` | members viewing the board, after someone accepts, leaves or is removed |
     | server → client | `board:deleted` | `{ boardId }` | members viewing the board, after the owner deletes it |
     | server → client | `board:access-revoked` | `{ boardId }` | the removed member (all their tabs); they stop receiving that board's events |
-    | server → client | `invitations:changed` | `{}` | the invited user, after an invitation to them is created, cancelled, accepted or declined |
+    | server → client | `invitations:changed` | `{}` | the invited user, after an invitation to them is created, resent, cancelled, accepted or declined |
 
     Clients reload their data after a reconnect, because events sent while offline are not replayed.
 
@@ -242,6 +242,36 @@ paths:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '204': { description: Invitation revoked }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OwnerOnly' }
+        '404':
+          description: Board not found / no access, or invitation not pending
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: INVITATION_NOT_FOUND, message: This invitation is no longer available. }
+
+  /api/boards/{boardId}/invitations/{invitationId}/resend:
+    post:
+      tags: [Board invitations]
+      summary: Resend a pending invitation (owner only)
+      description: |
+        Gives the invitation a new `expiresAt` of 7 days from now. Only `pending` invitations of this
+        board can be resent. The invited person (if they have an account) receives `invitations:changed`.
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Invitation with its new expiry date
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitation: { $ref: '#/components/schemas/Invitation' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/OwnerOnly' }
         '404':

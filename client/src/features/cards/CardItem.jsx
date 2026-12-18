@@ -2,15 +2,18 @@
 import { useState, useEffect, useRef } from 'react'
 import './cards.css'
 import { useCards } from './CardsContext.jsx'
+import CardDetails from './CardDetails.jsx'
+import AssigneeAvatars from './AssigneeAvatars.jsx'
+import TypeIcon from './TypeIcon.jsx'
 
 // Set to false if the team's lists already use drag and drop (see the note in the message).
-const DRAG_ENABLED = true
+const DRAG_ENABLED = true //constraint since doesnt need to changewhile component is running
 
 const PRIORITIES = ['low', 'medium', 'high']
 
 // "2026-12-01T00:00:00.000Z" -> "Dec 1, 2026"
 const formatDate = (iso) =>
-  new Date(iso).toLocaleDateString('en-US', {
+  new Date(iso).toLocaleDateString('en-US', {//to make date readable 
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -20,11 +23,12 @@ const formatDate = (iso) =>
 export default function CardItem({ card, statuses = [] }) {
   const { changeCard, removeCard, draggedId, setDraggedId } = useCards()
 
-  const [statusOpen, setStatusOpen] = useState(false)
-  const [priorityOpen, setPriorityOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState(false)//states droup down 
+  const [priorityOpen, setPriorityOpen] = useState(false)//priority drop down
+  const [showDetails, setShowDetails] = useState(false)//pop up
 
-  const statusMenuRef = useRef(null)
-  const priorityMenuRef = useRef(null)
+  const statusMenuRef = useRef(null) //reference to the status menu html object
+  const priorityMenuRef = useRef(null)//reference to the prioty menu object
 
   const currentStatus = statuses.find(
     (status) => status.id === card.statusId
@@ -36,8 +40,8 @@ export default function CardItem({ card, statuses = [] }) {
   useEffect(() => {
     if (!statusOpen && !priorityOpen) return
 
-    const handleOutsideClick = (event) => {
-      const clickedInsideStatus =
+    const handleOutsideClick = (event) => {// event of click outside 
+      const clickedInsideStatus = 
         statusMenuRef.current?.contains(event.target)
 
       const clickedInsidePriority =
@@ -82,9 +86,15 @@ export default function CardItem({ card, statuses = [] }) {
   }
 
   return (
-    <div
+    <>
+    <div 
       className={`tm-card ${draggedId === card.id ? 'tm-card--dragging' : ''}`}
       draggable={DRAG_ENABLED}
+      onClick={(e) => { {/* pop up click if in button or very close dont produce pop up */}
+      if (e.target.closest('button')) 
+        return
+      setShowDetails(true)}}
+
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', card.id) // Firefox needs this to start a drag
         e.dataTransfer.effectAllowed = 'move'
@@ -107,6 +117,8 @@ export default function CardItem({ card, statuses = [] }) {
       </div>
 
       <div className="tm-card__meta">
+        <div className='tm-card__info'>
+          <TypeIcon type={card.type} />
         <span className="tm-card__key">{card.key}</span>
 
         {card.dueDate && (
@@ -114,8 +126,10 @@ export default function CardItem({ card, statuses = [] }) {
             📅 {formatDate(card.dueDate)}
           </span>
         )}
-
+        <AssigneeAvatars card={card} />
+       </div>
         {/* Change card priority */}
+        <div className='tm-card__controls'>
         <div className="tm-priority-dropdown" ref={priorityMenuRef}>
           <button
             type="button"
@@ -202,7 +216,16 @@ export default function CardItem({ card, statuses = [] }) {
             </div>
           )}
         </div>
+          </div>
       </div>
     </div>
+    {showDetails && (
+      <CardDetails
+        card={card}
+        statuses={statuses}
+        onClose={() => setShowDetails(false)}
+      />
+    )}
+    </>
   )
 }

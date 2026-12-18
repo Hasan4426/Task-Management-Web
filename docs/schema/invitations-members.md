@@ -48,7 +48,7 @@ erDiagram
         ObjectId invitedBy FK "users._id (the owner)"
         string status "pending | accepted | declined | revoked | expired"
         Date createdAt
-        Date expiresAt "createdAt + 7 days"
+        Date expiresAt "createdAt + 7 days, or resend time + 7 days"
         Date respondedAt "set on accept / decline / revoke"
     }
 ```
@@ -74,6 +74,7 @@ stateDiagram-v2
     pending --> accepted: invitee accepts (atomic)
     pending --> declined: invitee declines
     pending --> revoked: owner cancels
+    pending --> pending: owner resends (expiresAt = now + 7 days)
     pending --> expired: owner re-invites after 7 days
     accepted --> [*]
     declined --> [*]

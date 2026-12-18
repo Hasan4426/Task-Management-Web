@@ -24,8 +24,10 @@ Also built **board search** and **real-time board updates**.
   - socket signs in with the same session cookie and allowed origins as the REST API
   - only board members can join a board's room
   - events: board renamed / changed, members joined or left, member removed (kicked out live), board deleted, invitations changed
+- **Resend invitation** (`POST /api/boards/:boardId/invitations/:invitationId/resend`): owner gives a pending invitation 7 more days.
 - **Fix:** card `timestamps` was passed as an ignored third `Schema` argument, so creating or listing cards returned 500.
-- **Tests:** `server/test/realtime.test.js` (10 tests: search, socket sign-in, membership check, live events).
+- **Tests:** `server/test/realtime.test.js` (search, socket sign-in, membership check, live events, resend).
+- **Frontend tests:** `client/src/features/boards/sharing.test.jsx` (Share dialog: bulk invite, typos, resend, cancel, leave, Escape; invitations list: accept, decline, errors; board search: filter, keyboard, no results).
 
 ## Frontend
 - **Share dialog** (`client/src/features/boards/ShareDialog.jsx`), redesigned to look like Trello:
@@ -33,8 +35,11 @@ Also built **board search** and **real-time board updates**.
   - a role button opening a popover with a confirm step, instead of browser `confirm()`
   - email checked before sending, with the error shown under the field
   - Escape closes the popover first, then the dialog
+  - invite **several emails at once** (separated by commas); each one succeeds or fails on its own, and failed ones stay in the field
+  - **Resend** button on pending invitations
 - **Dashboard invitations list** (`client/src/features/boards/InvitationsList.jsx`): accept/decline invitations, restyled like Trello.
 - **Header search box** (`client/src/features/boards/BoardSearch.jsx`): results while typing, arrow keys + Enter to open.
+  - filter results: **All** / **Shared with me**
 - **Live updates** (`client/src/api/realtime.js`, `useRealtime` hook)
   - board page: new title/background, member avatars, "board deleted" and "you were removed" messages appear without refreshing
   - dashboard: new or cancelled invitations appear/disappear live

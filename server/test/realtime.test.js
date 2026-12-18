@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { after, before, test } from 'node:test'
 import request from 'supertest'
+import { ObjectId } from 'mongodb'
 import { io as connectSocket } from 'socket.io-client'
 import { createApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
@@ -236,4 +237,45 @@ test('deleting a board tells members viewing it', async () => {
   const deleted = nextEvent(memberSocket, 'board:deleted')
   await owner.delete(`/api/boards/${board.id}`).expect(204)
   assert.deepEqual(await deleted, { boardId: board.id })
+})
+
+// ---------- Resend invitation ----------
+
+test('resending gives a pending invitation 7 more days and tells the invited person', async () => {
+  const owner = await newUser('Owner')
+  const invitee = await newUser('Invitee')
+  const { body: { board } } = await owner.post('/api/boards', { title: 'Resend board' }).expect(201)
+  const { body: { invitation } } = await owner.post(`/api/boards/${board.id}/invitations`, { email: invitee.email }).expect(201)
+
+  // Pretend the invitation is about to expire (1 day left).
+  const soon = new Date(Date.now() + 24 * 60 * 60 * 1000)
+  await database.db.collection('boardInvitations').updateOne({ _id: new ObjectId(invitation.id) }, { $set: { expiresAt: soon } })
+
+  const inviteeSocket = await connect(invitee.cookie)
+  const told = nextEvent(inviteeSocket, 'invitations:changed')
+  const { body } = await owner.post(`/api/boards/${board.id}/invitations/${invitation.id}/resend`).expect(200)
+  await told
+
+  const daysLeft = (new Date(body.invitation.expiresAt) - Date.now()) / (24 * 60 * 60 * 1000)
+  assert.ok(daysLeft > 6.9 && daysLeft <= 7, `expected about 7 days, got ${daysLeft}`)
+  assert.equal(body.invitation.status, 'pending')
+})
+
+test('only the owner can resend, and only pending invitations of that board', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const outsider = await newUser('Outsider')
+  const { body: { invitation } } = await owner.post(`/api/boards/${board.id}/invitations`, { email: outsider.email }).expect(201)
+  const resend = `/api/boards/${board.id}/invitations/${invitation.id}/resend`
+
+  assert.equal((await member.post(resend).expect(403)).body.error.code, 'OWNER_ONLY')
+  assert.equal((await outsider.post(resend).expect(404)).body.error.code, 'BOARD_NOT_FOUND')
+
+  // Another board's owner can't resend it through their own board.
+  const { body: { board: other } } = await outsider.post('/api/boards', { title: 'Other' }).expect(201)
+  await outsider.post(`/api/boards/${other.id}/invitations/${invitation.id}/resend`).expect(404)
+
+  // Once answered it is no longer pending.
+  await outsider.post(`/api/invitations/${invitation.id}/decline`).expect(204)
+  assert.equal((await owner.post(resend).expect(404)).body.error.code, 'INVITATION_NOT_FOUND')
+  await owner.post(`/api/boards/${board.id}/invitations/not-an-id/resend`).expect(404)
 })

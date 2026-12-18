@@ -109,6 +109,23 @@ export function createBoardMembersRouter({ database, requireAuth }) {
     res.status(204).end()
   })
 
+  // Resend: gives a pending invitation another 7 days from now.
+  router.post('/invitations/:invitationId/resend', owner, async (req, res) => {
+    const invitationId = parseObjectId(req.params.invitationId, invitationNotFound())
+    const now = new Date()
+    const invitation = await BoardInvitation.findOneAndUpdate(
+      { _id: invitationId, boardId: req.board._id, status: 'pending' },
+      { $set: { expiresAt: new Date(now.getTime() + INVITATION_TTL_MS) } },
+      { returnDocument: 'after' },
+    ).lean()
+    if (!invitation) throw invitationNotFound()
+
+    // The invited person's dashboard shows the new expiry date.
+    const invitee = await User.findOne({ email: invitation.email }).select('_id').lean()
+    if (invitee) realtimeOf(req)?.toUser(invitee._id, 'invitations:changed', {})
+    res.json({ invitation: publicInvitation(invitation) })
+  })
+
   return router
 }
 
