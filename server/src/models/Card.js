@@ -3,6 +3,7 @@ import mongoose from 'mongoose'
 const { ObjectId } = mongoose.Schema.Types
 const cardSchema = new mongoose.Schema(
   {
+    storyPoints: { type: Number, default: null, enum: [0, 1, 2, 3, 5, 8, 13, 21, null] },
     key: String,
     title: { type: String, required: true },
     description: { type: String, default: '' },

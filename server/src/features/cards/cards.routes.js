@@ -8,7 +8,7 @@ import { Comment } from '../../models/Comment.js'
 import { requireBoardMember} from '../../middleware/boardAccess.js'
 import { BoardMember } from '../../models/BoardMember.js'
 import { readJson, requireJson } from '../../middleware/json.js'
-import { publicCard } from './cards.shared.js'
+import { eligible, estimate, publicCard } from './cards.shared.js'
 import { normalizeTransition } from '../boards/boards.shared.js'
 import { realtimeOf } from '../../realtime.js'
 import { ObjectId } from 'mongodb'
@@ -128,6 +128,7 @@ export function createCardsRouter({ requireAuth }) {
       }
     }
 
+    const storyPoints = estimate({ type }, req.body.storyPoints)
     // Atomically take the next card number.
     const updated = await Board.findByIdAndUpdate(board._id,{ $inc: { cardCounter: 1 } },{ new: true })
 
@@ -145,6 +146,7 @@ export function createCardsRouter({ requireAuth }) {
       priority: req.body.priority || 'medium',
       dueDate: req.body.dueDate || null,
       parentId: parentCard ? parentCard._id : null,
+      storyPoints,
       rank: 0
     })
     realtimeOf(req)?.toBoard(board._id, 'card:created', { card: publicCard(card) })
@@ -156,7 +158,7 @@ export function createCardsRouter({ requireAuth }) {
     const { cardId } = req.params
     const body = req.body
 
-    const editable = ['title','description','dueDate','priority','listId','statusId','rank','assigneeId','type']
+    const editable = ['storyPoints','title','description','dueDate','priority','listId','statusId','rank','assigneeId','type']
 
     const updates = {}
 
@@ -261,6 +263,14 @@ export function createCardsRouter({ requireAuth }) {
       }
     }
 
+    if (updates.storyPoints !== undefined || updates.type !== undefined) {
+      const current = await Card.findOne({ _id: cardId, boardId: req.board._id }).lean()
+      if (!current) return res.status(404).json({ message: 'Card not found' })
+      const next = { ...current, ...updates }
+      if (updates.storyPoints !== undefined || !eligible(next)) {
+        updates.storyPoints = estimate(next, updates.storyPoints)
+      }
+    }
     const updatedCard = await Card.findOneAndUpdate(
       { _id: cardId, boardId: req.board._id },
       { $set: { ...updates, updatedAt: new Date() } },
