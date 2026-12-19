@@ -1,3 +1,4 @@
+import { boardWrite } from '../agile/history.js'
 import { Router } from 'express' 
 import { ObjectId } from 'mongodb' // 
 import { Status } from '../../models/Status.js'
@@ -6,7 +7,7 @@ import { ApiError } from '../../errors.js'
 import { parseObjectId, requireBoardMember } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { MAX_LISTS_PER_BOARD, listInput, publicList } from './lists.shared.js'
-import { MAX_TITLE_LENGTH, requireObject } from '../boards/boards.shared.js'
+import { MAX_TITLE_LENGTH, requireObject, normalizeTransition } from '../boards/boards.shared.js'
 import { List } from '../../models/List.js' // Mongoose model
 
 function listNotFound() { //for reusability
@@ -257,62 +258,74 @@ export function createListsRouter({ database, requireAuth }) {
 
   // 6. DELETE LIST
   router.delete('/:listId', member, async (req, res) => {
-    const boardId = req.board._id
-    const listId = parseObjectId(req.params.listId, listNotFound())
+    await boardWrite(req, async () => {
+      const boardId = req.board._id
+      const listId = parseObjectId(req.params.listId, listNotFound())
 
-    const existingList = await List.exists({ _id: listId, boardId })
+      const existingList = await List.exists({ _id: listId, boardId })
 
-    if (!existingList) {
-      throw listNotFound()
-    }
+      if (!existingList) {
+        throw listNotFound()
+      }
 
-    const targetListId = req.query.moveCardsTo
+      const targetListId = req.query.moveCardsTo
 
-    if (targetListId === undefined) { //user didn't choose another list
-      const hasCards = await Card.exists({ boardId, listId })
+      if (targetListId === undefined) { //user didn't choose another list
+        const hasCards = await Card.exists({ boardId, listId })
 
-      if (hasCards) {
-        throw new ApiError(
-          409,
-          'LIST_NOT_EMPTY',
-          'This list still has cards. Choose another list to move them to.'
+        if (hasCards) {
+          throw new ApiError(
+            409,
+            'LIST_NOT_EMPTY',
+            'This list still has cards. Choose another list to move them to.'
+          )
+        }
+      } else { //user chose another list
+        const targetId = parseObjectId(
+          targetListId,
+          invalidTarget('Choose another list on this board.')
         )
-      }
-    } else { //user chose another list
-      const targetId = parseObjectId(
-        targetListId,
-        invalidTarget('Choose another list on this board.')
-      )
 
-      if (targetId.equals(listId)) { //not the old one
-        throw invalidTarget('Choose a different list to move the cards to.')
-      }
+        if (targetId.equals(listId)) { //not the old one
+          throw invalidTarget('Choose a different list to move the cards to.')
+        }
 
-      //Make sure the destination list exists on this board
-      const targetList = await List.findOne({ _id: targetId, boardId })
-        .select('statusId')
-        .lean()
+        //Make sure the destination list exists on this board
+        const targetList = await List.findOne({ _id: targetId, boardId })
+          .select('statusId')
+          .lean()
 
-      if (!targetList) {
-        throw invalidTarget('Choose another list on this board.')
-      }
+        if (!targetList) {
+          throw invalidTarget('Choose another list on this board.')
+        }
 
-      // Move every card to the destination list AND update its status
-      await Card.updateMany(
-        { boardId, listId },
-        {
-          $set: {
-            listId: targetId,
-            statusId: targetList.statusId,
-            updatedAt: new Date()
+        if (req.board.workflowEnabled) {
+          const sources = await Card.distinct('statusId', { boardId, listId })
+          const target = String(targetList.statusId)
+          const rules = (req.board.workflowTransitions ?? []).map(normalizeTransition).filter(Boolean)
+          for (const source of sources.map(String)) {
+            if (source !== target && !rules.some(rule => rule.toStatusId === target &&
+              (rule.fromStatusIds.includes('any') || rule.fromStatusIds.includes(source)))) {
+              throw new ApiError(403, 'WORKFLOW_TRANSITION_NOT_ALLOWED', 'Workflow prevents this bulk move.')
+            }
           }
         }
-      )
-    }
+        // Move every card to the destination list AND update its status
+        await Card.updateMany(
+          { boardId, listId },
+          {
+            $set: {
+              listId: targetId,
+              statusId: targetList.statusId,
+              updatedAt: new Date()
+            }
+          }
+        )
+      }
 
-    // Delete the list only. Its status remains in the statuses collection.
-    await List.deleteOne({ _id: listId, boardId })
-
+      // Delete the list only. Its status remains in the statuses collection.
+      await List.deleteOne({ _id: listId, boardId })
+    })
     res.status(204).end()
   })
 
