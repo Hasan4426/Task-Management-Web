@@ -1,0 +1,28 @@
+.board-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none; /* never blocks clicks or drag and drop */
+  z-index: -1;
+}
+
+.board-blob {
+  position: absolute;
+  border-radius: 50%;
+  /* a soft radial gradient: no blur filter, so it stays cheap */
+  background: radial-gradient(circle at center, var(--c) 0%, transparent 70%);
+  will-change: transform;
+  animation: blob-drift ease-in-out infinite alternate;
+}
+
+@keyframes blob-drift {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(var(--dx), var(--dy)) scale(1.15); }
+  100% { transform: translate(calc(var(--dx) * -0.6), calc(var(--dy) * -0.8)) scale(0.95); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-blob {
+    animation: none;
+  }
+}

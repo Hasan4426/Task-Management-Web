@@ -13,5 +13,5 @@ export function sendError(res, error) {
 }
 
 export function logFailure(logger, event, error) {
-  logger.error({ event, name: error?.name, code: typeof error?.code === 'number' ? error.code : undefined })
+  logger.error({ event, name: error?.name, message: error?.message, code: typeof error?.code === 'number' ? error.code : undefined,stack: error?.stack, cause: error?.cause?.message, })
 }

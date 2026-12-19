@@ -4,6 +4,7 @@ import { createBoardMembersRouter, createInvitationsRouter } from './features/bo
 import { createListsRouter } from './features/lists/lists.routes.js'
 import { createCardsRouter } from './features/cards/cards.routes.js'
 import { createStatusesRouter } from './features/statuses/statuses.routes.js'
+import { createChatRouter } from './features/chat/chat.routes.js'
 
 export function registerRoutes(app) {
   const { database, requireAuth } = app.locals
@@ -15,4 +16,5 @@ export function registerRoutes(app) {
   app.use('/api/boards/:boardId/cards', createCardsRouter(deps))
   app.use('/api/invitations', createInvitationsRouter(deps))
   app.use('/api/boards/:boardId/statuses', createStatusesRouter(deps))
+  app.use('/api/boards/:boardId/chat', createChatRouter(deps))
 }
