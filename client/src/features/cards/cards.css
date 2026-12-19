@@ -471,3 +471,98 @@
   font-size: 11px;
   font-weight: 700;
 }
+
+/* AI comment summary (inside the card details comments section) */
+.tm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: #f6f5ff;
+  border: 1px solid #e0defc;
+  border-radius: 8px;
+}
+
+.tm-summary__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tm-summary__title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.tm-modal__main .tm-summary__button {
+  align-self: center;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: #635bff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tm-summary__button:focus-visible {
+  outline: 2px solid #2f2a99;
+  outline-offset: 2px;
+}
+
+.tm-summary__button:disabled {
+  background: #a7a3f0;
+  cursor: not-allowed;
+}
+
+.tm-summary__note,
+.tm-summary__muted {
+  margin: 0;
+  font-size: 12px;
+  color: #5f6577;
+}
+
+.tm-summary__live:empty {
+  display: none;
+}
+
+.tm-summary__result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tm-summary__label {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #4b44d6;
+}
+
+.tm-summary__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #1f2333;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tm-summary__stale {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8a5a00;
+}
+
+.tm-summary__error {
+  margin: 0;
+  font-size: 13px;
+  color: #b42318;
+}

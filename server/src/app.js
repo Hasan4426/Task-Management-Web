@@ -8,6 +8,7 @@ import { createAuthRouter } from './features/auth/auth.routes.js'
 import { requireAuth } from './middleware/auth.js'
 import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from './config.js'
 import { ApiError, logFailure, sendError } from './errors.js'
+import { createSummaryProvider } from './features/ai/groq.provider.js'
 
 export const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url))
 const googleIdentityUrl = 'https://accounts.google.com/gsi/'
@@ -21,11 +22,17 @@ const bodyErrors = new Map([
   ['request.aborted', new ApiError(400, 'INVALID_JSON', 'The request body is incomplete.')],
 ])
 
-export function createApp({ config, database, logger = console, registerRoutes }) {
+export function createApp({ config, database, logger = console, registerRoutes, summaryProvider }) {
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', config.trustProxy)
   app.locals.database = database
+  app.locals.logger = logger
+  app.locals.aiSummary = {
+    // Tests inject a fake provider; null disables summaries.
+    provider: summaryProvider !== undefined ? summaryProvider : createSummaryProvider(config.aiSummary),
+    limits: config.aiSummary,
+  }
 
   const store = MongoStore.create({
     client: database.client,

@@ -2,20 +2,27 @@ import { useState, useEffect } from 'react'
 import { useCards } from './CardsContext.jsx'
 import { useRealtime } from '../../api/realtime.js'
 import { getComments, createComment, deleteComment } from './CommentApi.js'
+import CardCommentSummary from './CardCommentSummary.jsx'
 const initials = (name) =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 export default function CardComments({ card }) {
 
   const { boardId } = useCards()
   const [comments, setComments] = useState([])
+  const [loadedKey, setLoadedKey] = useState('')
   const [text, setText] = useState('')
   const [error, setError] = useState('')
+  const cardKey = `${boardId}:${card.id}`
 
   useEffect(() => {
     let cancelled = false
+    setComments([])
     getComments(boardId, card.id)
       .then((data) => {
-        if (!cancelled) setComments(data)
+        if (!cancelled) {
+          setComments(data)
+          setLoadedKey(cardKey)
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(err.message)
@@ -23,7 +30,7 @@ export default function CardComments({ card }) {
     return () => {
       cancelled = true
     }
-  }, [boardId, card.id])
+  }, [boardId, card.id, cardKey])
 
  useRealtime(
   {
@@ -69,6 +76,13 @@ export default function CardComments({ card }) {
  return (
   <div className="tm-comments">
     <h3 className="tm-comments__title">Comments</h3>
+
+    <CardCommentSummary
+      key={cardKey}
+      boardId={boardId}
+      cardId={card.id}
+      threadVersion={loadedKey === cardKey ? comments.map((c) => c.id).join(',') : null}
+    />
 
     <div className="tm-comments__form">
       <textarea

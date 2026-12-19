@@ -4,14 +4,16 @@ import { createBoardMembersRouter, createInvitationsRouter } from './features/bo
 import { createListsRouter } from './features/lists/lists.routes.js'
 import { createCardsRouter } from './features/cards/cards.routes.js'
 import { createStatusesRouter } from './features/statuses/statuses.routes.js'
+import { createCommentSummaryRouter } from './features/ai/comment-summary.routes.js'
 
 export function registerRoutes(app) {
-  const { database, requireAuth } = app.locals
+  const { database, requireAuth, aiSummary, logger } = app.locals
   const deps = { database, requireAuth }
 
   app.use('/api/boards', createBoardsRouter(deps))
   app.use('/api/boards/:boardId', createBoardMembersRouter(deps))
   app.use('/api/boards/:boardId/lists', createListsRouter(deps))
+  app.use('/api/boards/:boardId/cards/:cardId/comment-summary', createCommentSummaryRouter({ requireAuth, logger, ...aiSummary }))
   app.use('/api/boards/:boardId/cards', createCardsRouter(deps))
   app.use('/api/invitations', createInvitationsRouter(deps))
   app.use('/api/boards/:boardId/statuses', createStatusesRouter(deps))
