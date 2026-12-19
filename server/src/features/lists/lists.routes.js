@@ -8,6 +8,7 @@ import { readJson, requireJson } from '../../middleware/json.js'
 import { MAX_LISTS_PER_BOARD, listInput, publicList } from './lists.shared.js'
 import { MAX_TITLE_LENGTH, requireObject } from '../boards/boards.shared.js'
 import { List } from '../../models/List.js' // Mongoose model
+import { realtimeOf } from '../../realtime.js'
 
 function listNotFound() { //for reusability
   return new ApiError(404, 'LIST_NOT_FOUND', 'This list does not exist on this board.')
@@ -113,7 +114,16 @@ export function createListsRouter({ database, requireAuth }) {
       position: lastList ? lastList.position + 1 : 0
     })
 
-    res.status(201).json({ list: publicList(newList.toObject()) })
+    const createdList = publicList(newList.toObject())
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:created',
+      createdList
+    )
+
+    res.status(201).json({ list: createdList })
   })
 
 
@@ -158,12 +168,18 @@ export function createListsRouter({ database, requireAuth }) {
         List.updateOne({ _id: id, boardId }, { position })
       )
     )
+    const updatedLists = await List.find({ boardId }).sort({ position: 1, _id: 1 }).lean()
 
-    const updatedLists = await List.find({ boardId })
-      .sort({ position: 1 })
-      .lean()
+    const publicLists = updatedLists.map(publicList)
 
-    res.json({ lists: updatedLists.map(publicList) })
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:reordered',
+      publicLists
+    )
+
+    res.json({ lists: publicLists })
   })
 
 
@@ -216,7 +232,16 @@ export function createListsRouter({ database, requireAuth }) {
       throw listNotFound()
     }
 
-    res.json({ list: publicList(updatedList) })
+    const publicUpdatedList = publicList(updatedList)
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:updated',
+      publicUpdatedList
+    )
+
+    res.json({ list: publicUpdatedList })
   })
 
 
@@ -250,6 +275,15 @@ export function createListsRouter({ database, requireAuth }) {
     if (!updatedList) {
       throw listNotFound()
     }
+
+    const publicUpdatedList = publicList(updatedList)
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:updated',
+      publicUpdatedList
+    )
 
     res.json({ list: publicList(updatedList) })
   })
@@ -304,6 +338,7 @@ export function createListsRouter({ database, requireAuth }) {
           $set: {
             listId: targetId,
             statusId: targetList.statusId,
+            listEnteredAt: new Date(),
             updatedAt: new Date()
           }
         }
@@ -312,6 +347,16 @@ export function createListsRouter({ database, requireAuth }) {
 
     // Delete the list only. Its status remains in the statuses collection.
     await List.deleteOne({ _id: listId, boardId })
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:deleted',
+      {
+        listId: listId.toHexString(),
+        movedCardsTo: targetListId ?? null
+      }
+    )
 
     res.status(204).end()
   })

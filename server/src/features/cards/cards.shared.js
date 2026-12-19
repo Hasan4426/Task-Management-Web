@@ -21,5 +21,6 @@ export function publicCard(card) {
     assigneeId: (card.assigneeId ?? []).map(String),
     createdAt: card.createdAt ? card.createdAt.toISOString() : null,
     updatedAt: card.updatedAt ? card.updatedAt.toISOString() : null,
+    listEnteredAt: card.listEnteredAt? card.listEnteredAt.toISOString(): null, //by Malak
   }
 }

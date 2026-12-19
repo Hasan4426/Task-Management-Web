@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import { useRealtime } from '../../api/realtime.js'
+import ChatPanel from '../rag/ChatPanel'
 
 import AddListForm from './AddListForm.jsx'
 import DeleteListDialog from './DeleteListDialog.jsx'
@@ -14,7 +16,14 @@ import {
 
 import { useCards } from '../cards/CardsContext.jsx'
 
-export default function BoardLists({ boardId, renderCards, onListDeleted }) {
+export default function BoardLists({
+  boardId,
+  renderCards,
+  onListDeleted,
+  chatOpen,
+  boardName,
+  onCloseChat,
+}) {
   const { error: cardsError, clearError } = useCards()
 
   const [state, setState] = useState({
@@ -60,14 +69,64 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
 
   useEffect(() => {
     const controller = new AbortController()
-
     void load(controller.signal)
 
     return () => controller.abort()
   }, [load])
 
+  // Listen for real-time changes made by other board members.
+  useRealtime(
+    {
+      'list:created': (newList) => {
+        setState((previous) => {
+          const alreadyExists = previous.lists.some(
+            (list) => list.id === newList.id
+          )
+
+          if (alreadyExists) return previous
+
+          return {
+            ...previous,
+            lists: [...previous.lists, newList].sort(
+              (a, b) => a.position - b.position
+            ),
+          }
+        })
+      },
+
+      'list:updated': (updatedList) => {
+        setState((previous) => ({
+          ...previous,
+          lists: previous.lists.map((list) =>
+            list.id === updatedList.id ? updatedList : list
+          ),
+        }))
+      },
+
+      'list:deleted': ({ listId }) => {
+        setState((previous) => ({
+          ...previous,
+          lists: previous.lists.filter(
+            (list) => list.id !== listId
+          ),
+        }))
+      },
+
+      'list:reordered': (updatedLists) => {
+        setState((previous) => ({
+          ...previous,
+          lists: updatedLists,
+        }))
+      },
+
+      onReconnect: () => {
+        void load()
+      },
+    },
+    { boardId }
+  )
+
   // Associate each list with its actual status document.
-  // Each list has exactly ONE statusId.
   const listsWithStatuses = state.lists.map((list) => ({
     ...list,
     status: state.statuses.find(
@@ -84,6 +143,15 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
   const boardStatuses = state.statuses.filter(
     (status) => usedStatusIds.has(status.id)
   )
+
+  // Render ChatPanel for the current board.
+  const chatPanel = chatOpen ? (
+    <ChatPanel
+      boardId={boardId}
+      boardName={boardName}
+      onClose={onCloseChat}
+    />
+  ) : null
 
   const closeDelete = useCallback(() => setDeleting(null), [])
 
@@ -275,25 +343,35 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
     }))
   }
 
+  // Loading state: keep ChatPanel available.
   if (state.status === 'loading' && state.lists.length === 0) {
     return (
-      <p role="status" className="list-notice">
-        Loading lists…
-      </p>
+      <>
+        <p role="status" className="list-notice">
+          Loading lists…
+        </p>
+
+        {chatPanel}
+      </>
     )
   }
 
+  // Error state: keep ChatPanel available.
   if (state.status === 'error') {
     return (
-      <div role="alert" className="list-notice">
-        {state.error}{' '}
-        <button
-          className="link-button"
-          onClick={() => void load()}
-        >
-          Try again
-        </button>
-      </div>
+      <>
+        <div role="alert" className="list-notice">
+          {state.error}{' '}
+          <button
+            className="link-button"
+            onClick={() => void load()}
+          >
+            Try again
+          </button>
+        </div>
+
+        {chatPanel}
+      </>
     )
   }
 
@@ -336,11 +414,21 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
         statuses={state.statuses}
         usedStatusIds={usedStatusIds}
         onStatusCreated={handleStatusCreated}
-        onCreated={(list) =>
-          setState((previous) => ({
-            ...previous,
-            lists: [...previous.lists, list],
-          }))
+        onCreated={(newList) =>
+          setState((previous) => {
+            const alreadyExists = previous.lists.some(
+              (list) => list.id === newList.id
+            )
+
+            if (alreadyExists) return previous
+
+            return {
+              ...previous,
+              lists: [...previous.lists, newList].sort(
+                (a, b) => a.position - b.position
+              ),
+            }
+          })
         }
       />
 
@@ -355,6 +443,8 @@ export default function BoardLists({ boardId, renderCards, onListDeleted }) {
           onClose={closeDelete}
         />
       )}
+
+      {chatPanel}
     </>
   )
 }

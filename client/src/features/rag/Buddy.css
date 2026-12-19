@@ -1,0 +1,70 @@
+.buddy-body { fill: var(--buddy-body, #3b6cf0); }
+.buddy-stalk { stroke: var(--buddy-stalk, #2a52c9); }
+.buddy-antenna { fill: var(--buddy-ball, #fbbf24); }
+
+.buddy {
+  display: block;
+  animation: buddy-bob 3.2s ease-in-out infinite;
+}
+
+@keyframes buddy-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+/* blinking */
+.buddy-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: buddy-blink 4s infinite;
+}
+
+@keyframes buddy-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+
+/* thinking: eyes look left and right, antenna pulses */
+.buddy-thinking .buddy-eyes {
+  animation: buddy-look 1.1s ease-in-out infinite;
+}
+
+@keyframes buddy-look {
+  0%, 100% { transform: translateX(-2px); }
+  50% { transform: translateX(2px); }
+}
+
+.buddy-antenna {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.buddy-thinking .buddy-antenna {
+  animation: buddy-pulse 0.7s ease-in-out infinite;
+}
+
+@keyframes buddy-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.5); }
+}
+
+/* talking: the mouth opens and closes */
+.buddy-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.buddy-talking .buddy-mouth {
+  animation: buddy-talk 0.25s ease-in-out infinite alternate;
+}
+
+@keyframes buddy-talk {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(2.3); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buddy, .buddy-eye, .buddy-eyes, .buddy-antenna, .buddy-mouth {
+    animation: none !important;
+  }
+}

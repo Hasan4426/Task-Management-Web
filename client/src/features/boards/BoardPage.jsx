@@ -2,13 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Avatar from '../../components/Avatar.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { navigate } from '../../router.js'
-import { backgroundColor } from './backgrounds.js'
+import { useAccent } from '../../theme.js'
+import { backgroundAccent, backgroundColor } from './backgrounds.js'
 import { deleteBoard, getBoard, removeMember, updateBoard } from './boardsApi.js'
 import ShareDialog from './ShareDialog.jsx'
 import BoardLists from '../lists/BoardLists.jsx'
 import { CardsProvider } from '../cards/CardsContext.jsx'
 import WorkflowEditor from './WorkflowEditor.jsx'
 import { useRealtime } from '../../api/realtime.js'
+import Buddy from '../rag/Buddy.jsx'
 
 // Messages shown instead of the board when it can't be displayed.
 const EMPTY_STATES = {
@@ -35,6 +37,7 @@ export default function BoardPage({ boardId }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false)
   const [listsVersion, setListsVersion] = useState(0)
+  const [chatOpen, setChatOpen] = useState(false)
 
 
   useEffect(() => {
@@ -94,6 +97,9 @@ export default function BoardPage({ boardId }) {
   }, { boardId, enabled: state.status === 'ready' })
 
   const closeShare = useCallback(() => setSharing(false), [])
+
+  // the whole UI (buttons, header, Buddy...) takes the colour of this board
+  useAccent(state.board?.background)
 
   if (state.status === 'loading') {
     return (
@@ -344,14 +350,32 @@ export default function BoardPage({ boardId }) {
         </div>
       </div>
 
+    <CardsProvider boardId={board.id}>
       <div className="board-canvas" ref={boardCanvasRef}>
-        <CardsProvider boardId={board.id}>
-          <BoardLists key={listsVersion} boardId={board.id} />
-        </CardsProvider>
-        
+        <BoardLists
+          key={listsVersion}
+          boardId={board.id}
+          chatOpen={chatOpen}
+          boardName={board.title}
+          onCloseChat={() => setChatOpen(false)}
+        />
       </div>
+    </CardsProvider>
 
       <BoardMiniMap scrollRef={boardCanvasRef} />
+      
+      {!chatOpen && (
+        <button
+          type="button"
+          className="buddy-launcher"
+          onClick={() => setChatOpen(true)}
+          title="Ask Buddy"
+          aria-label="Open Buddy AI assistant"
+          aria-expanded={false}
+        >
+          <Buddy mood="idle" size={44} />
+        </button>
+      )}
 
       {sharing && (
         <ShareDialog
@@ -374,7 +398,7 @@ export default function BoardPage({ boardId }) {
       <WorkflowEditor
         boardId={board.id}
         board={board}
-        boardColor={backgroundColor(board.background)}
+        boardColor={backgroundAccent(board.background)}
         onClose={() => setWorkflowSettingsOpen(false)}
         onSaved={handleWorkflowSaved}
         onListsChanged={() => setListsVersion((v) => v + 1)}

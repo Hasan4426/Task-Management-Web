@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react'
 import { useAuth } from '../features/auth/AuthContext.jsx'
 import Avatar from './Avatar.jsx'
 import BoardSearch from '../features/boards/BoardSearch.jsx'
+import ThemeToggle from './ThemeToggle.jsx'
+import NotificationBell from './NotificationBell.jsx'
 
 export default function AppHeader() {
   const { user, logout, updateName } = useAuth()
@@ -50,6 +52,10 @@ export default function AppHeader() {
     </a>
     <nav className="app-nav"><a href="#/">Boards</a></nav>
     <BoardSearch />
+    <div className="app-tools">
+      <ThemeToggle />
+      <NotificationBell />
+    </div>
     <div className="app-account">
       <button className="avatar-button" aria-label="Account" aria-expanded={open} onClick={() => setOpen(previous => !previous)}>
         <Avatar name={user.name} photo={user.photo} />
