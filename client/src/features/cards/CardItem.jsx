@@ -20,6 +20,26 @@ const formatDate = (iso) =>
     timeZone: 'UTC',
   })
 
+  const formatTimeInList = (iso, now) => { //by Malak
+  if (!iso) return null
+  const enteredAt = new Date(iso).getTime()
+  if (Number.isNaN(enteredAt)) return null
+  const elapsedMinutes = Math.max(
+    0,
+    Math.floor((now - enteredAt) / 60000)
+  )
+  if (elapsedMinutes < 1) return 'Just now'
+  if (elapsedMinutes < 60) {
+    return `${elapsedMinutes} min${elapsedMinutes === 1 ? '' : 's'}`
+  }
+  const elapsedHours = Math.floor(elapsedMinutes / 60)
+  if (elapsedHours < 24) {
+    return `${elapsedHours} hour${elapsedHours === 1 ? '' : 's'}`
+  }
+  const elapsedDays = Math.floor(elapsedHours / 24)
+  return `${elapsedDays} day${elapsedDays === 1 ? '' : 's'}`
+}
+
 export default function CardItem({ card, statuses = [] }) {
   const { changeCard, removeCard, draggedId, setDraggedId } = useCards()
 
@@ -35,6 +55,14 @@ export default function CardItem({ card, statuses = [] }) {
   )
 
   const currentPriority = card.priority || 'medium'
+  const [currentTime, setCurrentTime] = useState(Date.now())
+
+  useEffect(() => {//auto rerender the time in list every minute by Malak
+    const interval = setInterval(() => {
+      setCurrentTime(Date.now())
+    }, 60000)
+    return () => clearInterval(interval)
+  }, []) 
 
   // Close both dropdowns when clicking outside or pressing Escape.
   useEffect(() => {
@@ -88,7 +116,7 @@ export default function CardItem({ card, statuses = [] }) {
   return (
     <>
     <div 
-      className={`tm-card ${draggedId === card.id ? 'tm-card--dragging' : ''}`}
+      className={`tm-card tm-card--${currentStatus?.category || 'todo'} ${draggedId === card.id ? 'tm-card--dragging' : ''}`}
       draggable={DRAG_ENABLED}
       onClick={(e) => { {/* pop up click if in button or very close dont produce pop up */}
       if (e.target.closest('button')) 
@@ -120,7 +148,12 @@ export default function CardItem({ card, statuses = [] }) {
         <div className='tm-card__info'>
           <TypeIcon type={card.type} />
         <span className="tm-card__key">{card.key}</span>
-
+        {card.listEnteredAt && (
+        <span className="tm-card__time">
+          ⏱ {currentStatus?.name || 'Current list'} ·{' '}
+          {formatTimeInList(card.listEnteredAt, currentTime)}
+        </span>
+      )}
         {card.dueDate && (
           <span className="tm-card__due">
             📅 {formatDate(card.dueDate)}

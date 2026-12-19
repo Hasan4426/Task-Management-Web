@@ -21,7 +21,7 @@ function boundedInteger(env, name, fallback, min, max) {
 function loadAiSummaryConfig(env) {
   const provider = (env.AI_SUMMARY_PROVIDER ?? '').trim().toLowerCase() || 'groq'
   if (provider !== 'groq') throw invalid('AI_SUMMARY_PROVIDER', 'must be groq.')
-  const apiKey = (env.AI_SUMMARY_API_KEY ?? '').trim()
+  const apiKey = (env.AI_SUMMARY_API_KEY ?? env.GROQ_API_KEY ?? '').trim()
   const model = (env.AI_SUMMARY_MODEL ?? '').trim() || 'openai/gpt-oss-20b'
   if (!/^[\w./:-]{1,100}$/.test(model)) throw invalid('AI_SUMMARY_MODEL', 'must be a model identifier.')
   return {
@@ -32,6 +32,22 @@ function loadAiSummaryConfig(env) {
     maxOutputTokens: boundedInteger(env, 'AI_SUMMARY_MAX_OUTPUT_TOKENS', 400, 50, 2000),
     rateLimit: boundedInteger(env, 'AI_SUMMARY_RATE_LIMIT', 5, 1, 1000),
     rateWindowMs: boundedInteger(env, 'AI_SUMMARY_RATE_WINDOW_MINUTES', 15, 1, 1440) * 60 * 1000,
+  }
+}
+
+// Buddy board chat assistant. Shares Groq API key and default model with summaries unless overridden.
+function loadAiChatConfig(env, aiSummary) {
+  const apiKey = (env.GROQ_API_KEY ?? env.AI_SUMMARY_API_KEY ?? '').trim()
+  const model = (env.AI_CHAT_MODEL ?? '').trim() || aiSummary.model
+  if (!/^[\w./:-]{1,100}$/.test(model)) throw invalid('AI_CHAT_MODEL', 'must be a model identifier.')
+  return {
+    provider: 'groq',
+    apiKey,
+    model,
+    timeoutMs: boundedInteger(env, 'AI_CHAT_TIMEOUT_MS', 60000, 1000, 120000),
+    maxOutputTokens: boundedInteger(env, 'AI_CHAT_MAX_OUTPUT_TOKENS', 800, 50, 4000),
+    rateLimit: boundedInteger(env, 'AI_CHAT_RATE_LIMIT', 20, 1, 1000),
+    rateWindowMs: boundedInteger(env, 'AI_CHAT_RATE_WINDOW_MINUTES', 15, 1, 1440) * 60 * 1000,
   }
 }
 
@@ -103,6 +119,7 @@ export function loadConfig(env = process.env) {
   }
 
   const aiSummary = loadAiSummaryConfig(env)
+  const aiChat = loadAiChatConfig(env, aiSummary)
 
   return {
     host,
@@ -113,6 +130,7 @@ export function loadConfig(env = process.env) {
     mongodbDb,
     googleClientId,
     aiSummary,
+    aiChat,
     allowedOrigins: new Set(allowedOrigins),
     sessionSecret,
     trustProxy,

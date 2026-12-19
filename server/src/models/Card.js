@@ -8,6 +8,7 @@ const cardSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     boardId: { type: ObjectId, required: true },
     listId: { type: ObjectId, required: true },
+    listEnteredAt: {type: Date,default: Date.now}, //by Malak
     statusId: ObjectId,
     type: {
     type: String, enum: ['task', 'story', 'subtask','bug'],default: 'task'},

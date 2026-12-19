@@ -1,4 +1,3 @@
-
 import { Router } from 'express'
 import { Card } from '../../models/Card.js'
 import { Board } from '../../models/Board.js'
@@ -14,6 +13,21 @@ import { realtimeOf } from '../../realtime.js'
 import { ObjectId } from 'mongodb'
 const CARD_TYPES = ['task', 'bug', 'story']
 
+import { reindexCard, deleteCardChunks } from '../../rag/indexing.js' //by Malak: RAG indexing
+
+function scheduleCardReindex(cardId) {
+  if (process.env.NODE_ENV === 'test') return
+  void reindexCard(cardId).catch((error) => {
+    console.error('Failed to index card:', error)
+  })
+}
+
+function scheduleCardChunkCleanup(cardIds) {
+  if (process.env.NODE_ENV === 'test') return
+  void Promise.all(cardIds.map((id) => deleteCardChunks(id))).catch((error) => {
+    console.error('Failed to delete card RAG chunks:', error)
+  })
+}
 
 export function createCardsRouter({ requireAuth }) {
   const router = Router({ mergeParams: true })
@@ -147,7 +161,12 @@ export function createCardsRouter({ requireAuth }) {
       parentId: parentCard ? parentCard._id : null,
       rank: 0
     })
+
     realtimeOf(req)?.toBoard(board._id, 'card:created', { card: publicCard(card) })
+
+    // Index the newly created card for RAG in the background.
+    scheduleCardReindex(card._id)
+
     res.status(201).json({ card: publicCard(card) })
   })
 
@@ -186,18 +205,29 @@ export function createCardsRouter({ requireAuth }) {
     if (updates.dueDate === '') {
       updates.dueDate = null
     }
+
     const dueProblem = dueDateProblem(updates.dueDate)
     if (dueProblem) return res.status(400).json({ message: dueProblem })
+
     if(updates.assigneeId !== undefined){
       const result =await checkAssignees(updates.assigneeId,req.board._id)
        if (result.error) 
         return res.status(400).json({ message: result.error })
       
       updates.assigneeId=result.assigneeId
-    
-   
-    // Determine the destination list and status.
     }
+
+    // Get the current card so we can detect an actual list change. by Malak
+    const currentCard = await Card.findOne({
+      _id: cardId,
+      boardId: req.board._id
+    })
+
+    if (!currentCard) {
+      return res.status(404).json({ message: 'Card not found' })
+    } //here
+
+    // Determine the destination list and status.
     let destinationStatusId = null
 
     if (updates.listId !== undefined) {
@@ -228,13 +258,13 @@ export function createCardsRouter({ requireAuth }) {
       destinationStatusId = list.statusId
     }
 
-    // Enforce workflow rules whenever workflow is enabled.
-    if (destinationStatusId &&req.board.workflowEnabled === true) {
-      const currentCard = await Card.findOne({_id: cardId, boardId: req.board._id})
+    // Reset the entry timestamp only when the card enters a different list.
+    if (updates.listId !== undefined &&!currentCard.listId.equals(updates.listId)) {
+      updates.listEnteredAt = new Date()
+    } //by Malak
 
-      if (!currentCard) {
-        return res.status(404).json({ message: 'Card not found' })
-      }
+     // Enforce workflow rules whenever workflow is enabled.
+    if (destinationStatusId &&req.board.workflowEnabled === true) {
 
       const currentStatusId = currentCard.statusId?.toString()
       const newStatusId = destinationStatusId.toString()
@@ -270,7 +300,12 @@ export function createCardsRouter({ requireAuth }) {
     if (!updatedCard) {
       return res.status(404).json({ message: 'Card not found' })
     }
+
     realtimeOf(req)?.toBoard(req.board._id, 'card:updated', { card: publicCard(updatedCard) })
+
+    // Refresh the card's RAG data in the background after editing.
+    scheduleCardReindex(updatedCard._id)
+
     res.status(200).json({ card: publicCard(updatedCard) })
   })
 
@@ -281,9 +316,19 @@ export function createCardsRouter({ requireAuth }) {
     if (!card) {
       return res.status(404).json({ message: 'Card not found' })
     }
+
+  // Find subtasks before deleting them. by Malak
+  const subtasks = await Card.find({
+    parentId: card._id
+  }).select('_id').lean()
+
     await Card.deleteMany({parentId: card._id}) //delete subtasks (delete all whose parent is this id)
     await Comment.deleteMany({ cardId: card._id }) // delete all comments assoisated with it
     realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId })
+
+    // Delete RAG chunks for the parent and all its subtasks in the background.
+    scheduleCardChunkCleanup([card._id, ...subtasks.map((subtask) => subtask._id)])
+
     res.status(200).json({ message: 'Card deleted successfully' })
   })
 
@@ -314,9 +359,6 @@ router.get('/assignees', member, async (req, res) => {
   }))
   res.status(200).json({ assignees })
 })
-
-
-
 
 //get comments 
   router.get('/:cardId/comments', member, async(req,res)=>{

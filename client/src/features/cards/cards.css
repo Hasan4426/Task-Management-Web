@@ -120,6 +120,15 @@
   font-weight: 700;
   color: #6b7186;
 }
+.tm-card__time { 
+  font-size: 12px;
+  font-weight: 500;
+  color: #635bff;
+  background: rgba(99, 91, 255, 0.08);
+  padding: 3px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
 
 .tm-card__due {
   font-size: 12px;

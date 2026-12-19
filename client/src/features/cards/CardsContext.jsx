@@ -1,6 +1,7 @@
 import { createContext, use, useContext, useEffect, useState } from 'react'
-import { createCard, deleteCard, getAssignees, getCards, updateCard } from './cardsApi.js'
+import { createCard, deleteCard, getAssignees, getCards, updateCard } from './cardsApi.js' //by Malak: getAssignees added
 import { useRealtime } from '../../api/realtime.js'
+
 // This file is what App.jsx's card state and handlers were in your original project.
 // It lives in a "context" so ANY component under <CardsProvider> can read the cards
 // without passing props through every file in between.
@@ -11,31 +12,28 @@ export function CardsProvider({ boardId, children }) {
   const [cards, setCards] = useState([])
   const [error, setError] = useState('')
   const [draggedId, setDraggedId] = useState(null) // card being dragged
-  const [members,setmembers]=useState([])
+  const [members, setMembers] = useState([]) //by Malak: stores board members
 
   // load the board's cards every time the board changes
   useEffect(() => { //first time rendering also
     setCards([])//clear left cards from previous board
-    setmembers([])
+    setMembers([]) //by Malak: clear members from previous board
     if (!boardId) return
     let cancelled = false // to prevent the old board request to overwrite the current board request
+
     getCards(boardId).then((data) => {if (cancelled) return //return if old request
       setCards(data)   //saves the cards in react state
       setError('')})//clears previous error
       .catch((err) => { if (!cancelled) setError(err.message)})
-    getAssignees(boardId).then((data)=>{if (cancelled) return 
-      setmembers(data)
-      console.log('loading members for board', boardId)
-      setError('')
-      
-    }).catch((err) => { if (!cancelled) setError(err.message)})  
+
+    getAssignees(boardId).then((data) => { //by Malak: load board members
+      if (!cancelled) setMembers(data)
+    }).catch((err) => {
+      if (!cancelled) setError(err.message)})
+
     return () => { //happens when boardid changes (switch) or component is removed
-      cancelled = true
-    }
+      cancelled = true}
   }, [boardId])//dependinces
-
-
- 
 
   // Load again. Call this after deleting a list: the backend moves that list's cards
   // to another list, so the cards in memory are out of date.
@@ -43,28 +41,35 @@ export function CardsProvider({ boardId, children }) {
     if (!boardId) return
     try {
       setCards(await getCards(boardId))
-      setmembers(await getAssignees(boardId))
+      setMembers(await getAssignees(boardId)) //by Malak: refresh members
       setError('')
     } catch (err) {
       setError(err.message)
     }
   }
- 
+
   useRealtime(
-  {
-    'card:created': ({ card }) =>
-      setCards((prev) => (prev.some((c) => c.id === card.id) ? prev : [...prev, card])),
+    {
+      'card:created': ({ card }) =>
+        setCards((prev) => (prev.some((c) => c.id === card.id) ? prev : [...prev, card])),
 
-    'card:updated': ({ card }) =>
-      setCards((prev) => prev.map((c) => (c.id === card.id ? card : c))),
+      'card:updated': ({ card }) =>
+        setCards((prev) => prev.map((c) => (c.id === card.id ? card : c))),
 
-    'card:deleted': ({ cardId }) =>
-      setCards((prev) => prev.filter((c) => c.id !== cardId && c.parentId !== cardId)),
+      'card:deleted': ({ cardId }) =>
+        setCards((prev) => prev.filter((c) => c.id !== cardId && c.parentId !== cardId)),
 
-    onReconnect: () => reload(),
-  },
-  { boardId, enabled: Boolean(boardId) }
-)
+      'list:deleted': ({ movedCardsTo }) => { //by Malak: refresh cards after list deletion
+        if (movedCardsTo) {
+          void reload()
+        }
+      },
+
+      onReconnect: () => reload(),
+    },
+    { boardId, enabled: Boolean(boardId) }
+  )
+
   const cardsInList = (listId) => cards.filter((c) => c.listId === listId)
 
   // your handleAddCard
@@ -122,14 +127,13 @@ export function CardsProvider({ boardId, children }) {
     reload,
     cardsInList,
     addCard,
-    members,
+    members, //by Malak
     changeCard,
     removeCard,
     draggedId,
     setDraggedId,
     dropOn,
   }
-
   return <CardsContext.Provider value={value}>{children}</CardsContext.Provider>
 }
 

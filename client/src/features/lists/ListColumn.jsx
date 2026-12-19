@@ -92,6 +92,13 @@ export default function ListColumn({
         )}
 
         {!collapsed && (
+          <span
+            className={`list-status-dot list-status-dot--${statuses.find((status) => status.id === list.statusId)?.category || 'none'}`}
+            aria-hidden="true"
+          />
+        )}
+
+        {!collapsed && (
           <ListTitle
             title={list.title}
             onSave={(title) => onRename(list, title)}
