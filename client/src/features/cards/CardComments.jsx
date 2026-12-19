@@ -46,7 +46,8 @@ export default function CardComments({ card }) {
      if (!text.trim()) return
     try {
       const comment = await createComment(boardId, card.id, text)
-      setComments((prev) => [comment, ...prev]) // newest first
+      //setComments((prev) => [comment, ...prev]) // newest first
+      setComments((prev) => (prev.some((c) => c.id === comment.id) ? prev : [...prev,comment]))
       setText('')
       setError('')
     } catch (err) {
