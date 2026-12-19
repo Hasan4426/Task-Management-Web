@@ -674,6 +674,34 @@ button.role-select:hover { background: var(--t-hover); }
 .tm-summary__stale { color: var(--p-med-fg, #8a5a00); }
 .tm-summary__error { color: var(--p-high-fg, #b42318); }
 
+/* Agile sprint planning and reports dialog (matches light/dark theme and board accent) */
+.agile {
+  background: var(--t-pop);
+  color: var(--t-text);
+  border: 1px solid var(--t-border);
+  border-radius: 24px;
+  box-shadow: var(--t-shadow);
+}
+.agile::backdrop { background: rgba(9, 14, 28, 0.56); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.agile details { background: var(--t-sunken); border: 1px solid var(--t-border); border-radius: 14px; }
+.agile summary, .agile h2, .agile h3, .agile h4 { color: var(--t-text); }
+.agile p { color: var(--t-subtle); }
+.agile select {
+  background: var(--t-input);
+  color: var(--t-text);
+  border: 1px solid var(--t-input-border);
+  border-radius: 10px;
+}
+.agile-stats > div {
+  background: var(--t-primary-soft);
+  border: 1px solid var(--t-border);
+  border-radius: 12px;
+  color: var(--t-text);
+}
+.agile-stats strong { color: var(--t-primary); }
+.agile th, .agile td { border-bottom-color: var(--t-border); color: var(--t-text); }
+.agile thead { background: var(--t-sunken); }
+
 /* ---------- small screens, motion ---------- */
 
 @media (max-width: 900px) {

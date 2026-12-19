@@ -6,6 +6,7 @@ const boardSchema = new mongoose.Schema(
     workflowEnabled: { type: Boolean, default: false },
     workflowTransitions: { type: [mongoose.Schema.Types.Mixed], default: [] },
     ownerId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    agileRevision: Number,
     cardCounter: Number,
     key: String,
     createdAt: { type: Date, default: Date.now },

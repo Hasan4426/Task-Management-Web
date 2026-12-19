@@ -12,6 +12,8 @@ export async function connectDatabase(config) {
     await client.connect()
     await mongoose.connect(config.mongodbUri, {dbName: config.mongodbDb,serverSelectionTimeoutMS: 3000,})
     const db = client.db(config.mongodbDb)
+    const hello = await db.command({ hello: 1 })
+    const transactions = Boolean(hello.setName || hello.msg === 'isdbgrid')
     const users = db.collection('users')
     await users.createIndex({ email: 1 }, { unique: true })
     await db.collection('sessions').createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
@@ -65,7 +67,7 @@ for (const status of builtInStatuses) {
     )
     await boardInvitations.createIndex({ email: 1, status: 1, createdAt: -1 })
 
-    return { client, db, users, boards, boardMembers, boardInvitations, lists, statuses, close }
+    return { transactions, client, db, users, boards, boardMembers, boardInvitations, lists, statuses, close }
   } catch (error) {
     await close().catch(() => {})
     throw error

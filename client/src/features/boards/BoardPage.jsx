@@ -7,6 +7,7 @@ import { backgroundAccent, backgroundColor } from './backgrounds.js'
 import { deleteBoard, getBoard, removeMember, updateBoard } from './boardsApi.js'
 import ShareDialog from './ShareDialog.jsx'
 import BoardLists from '../lists/BoardLists.jsx'
+import Planning from '../agile/Planning.jsx'
 import { CardsProvider } from '../cards/CardsContext.jsx'
 import WorkflowEditor from './WorkflowEditor.jsx'
 import { useRealtime } from '../../api/realtime.js'
@@ -34,6 +35,7 @@ export default function BoardPage({ boardId }) {
   })
 
   const [sharing, setSharing] = useState(false)
+  const [reports, setReports] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false)
   const [listsVersion, setListsVersion] = useState(0)
@@ -267,6 +269,8 @@ export default function BoardPage({ boardId }) {
             )}
           </ul>
 
+          <button className="button header-button" onClick={() => setReports(true)}>Reports</button>
+          {reports && <Planning board={board} onClose={() => setReports(false)} />}
           {/* Workflow settings: visible only to the board owner */}
           {isOwner && (
             <button

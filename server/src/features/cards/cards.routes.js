@@ -1,3 +1,4 @@
+import { boardWrite } from '../agile/history.js'
 import { Router } from 'express'
 import { Card } from '../../models/Card.js'
 import { Board } from '../../models/Board.js'
@@ -7,7 +8,7 @@ import { Comment } from '../../models/Comment.js'
 import { requireBoardMember} from '../../middleware/boardAccess.js'
 import { BoardMember } from '../../models/BoardMember.js'
 import { readJson, requireJson } from '../../middleware/json.js'
-import { publicCard } from './cards.shared.js'
+import { eligible, estimate, publicCard } from './cards.shared.js'
 import { normalizeTransition } from '../boards/boards.shared.js'
 import { realtimeOf } from '../../realtime.js'
 import { ObjectId } from 'mongodb'
@@ -72,7 +73,7 @@ export function createCardsRouter({ requireAuth }) {
     if(!Array.isArray(assigneeIds)) {
       return { error: 'assigneeIds must be an array' }
     }
-  
+
     // Check that every ID is valid
   for (const id of assigneeIds) {
     if (typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) {
@@ -142,6 +143,7 @@ export function createCardsRouter({ requireAuth }) {
       }
     }
 
+    const storyPoints = estimate({ type }, req.body.storyPoints)
     // Atomically take the next card number.
     const updated = await Board.findByIdAndUpdate(board._id,{ $inc: { cardCounter: 1 } },{ new: true })
 
@@ -159,6 +161,7 @@ export function createCardsRouter({ requireAuth }) {
       priority: req.body.priority || 'medium',
       dueDate: req.body.dueDate || null,
       parentId: parentCard ? parentCard._id : null,
+      storyPoints,
       rank: 0
     })
 
@@ -172,164 +175,161 @@ export function createCardsRouter({ requireAuth }) {
 
   //edit / move a card
   router.patch('/:cardId', member, requireJson, readJson, async (req, res) => {
-    const { cardId } = req.params
-    const body = req.body
+    const respond = await boardWrite(req, async () => {
+      const { cardId } = req.params
+      const body = req.body
 
-    const editable = ['title','description','dueDate','priority','listId','statusId','rank','assigneeId','type']
+      const editable = ['storyPoints','title','description','dueDate','priority','listId','statusId','rank','assigneeId','type']
 
-    const updates = {}
+      const updates = {}
 
-    for (const field of editable) {
-      if (body[field] !== undefined) {
-        updates[field] = body[field]
-      }
-    }
-    if (updates.type !== undefined && !CARD_TYPES.includes(updates.type)) {
-      return res.status(400).json({ message: 'Invalid card type' })
-    }
-     /* if (req.body.title !== undefined) updates.title = req.body.title;
-    if (req.body.description !== undefined) updates.description = req.body.description;
-    if (req.body.priority !== undefined) updates.priority = req.body.priority;
-    if (req.body.list !== undefined) updates.list = req.body.list;
-  */
-    if (Object.keys(updates).length === 0) {
-      return res.status(400).json({ message: 'Nothing to update' })
-    }
-    if (updates.title !== undefined) {
-      updates.title = String(updates.title).trim()
-
-      if (!updates.title) {
-        return res.status(400).json({ message: "Title can't be empty" })
-      }
-    }
-    if (updates.dueDate === '') {
-      updates.dueDate = null
-    }
-
-    const dueProblem = dueDateProblem(updates.dueDate)
-    if (dueProblem) return res.status(400).json({ message: dueProblem })
-
-    if(updates.assigneeId !== undefined){
-      const result =await checkAssignees(updates.assigneeId,req.board._id)
-       if (result.error) 
-        return res.status(400).json({ message: result.error })
-      
-      updates.assigneeId=result.assigneeId
-    }
-
-    // Get the current card so we can detect an actual list change. by Malak
-    const currentCard = await Card.findOne({
-      _id: cardId,
-      boardId: req.board._id
-    })
-
-    if (!currentCard) {
-      return res.status(404).json({ message: 'Card not found' })
-    } //here
-
-    // Determine the destination list and status.
-    let destinationStatusId = null
-
-    if (updates.listId !== undefined) {
-      const list = await findList(updates.listId, req.board._id)
-
-      if (!list) {
-        return res.status(404).json({ message: 'List not found' })
-      }
-
-      updates.listId = list._id
-      updates.statusId = list.statusId
-      destinationStatusId = list.statusId
-
-    } else if (updates.statusId !== undefined) {
-      const list = await findListByStatus(
-        updates.statusId,
-        req.board._id
-      )
-
-      if (!list) {
-        return res.status(400).json({
-          message: 'This status is not assigned to a list on this board'
-        })
-      }
-
-      updates.statusId = list.statusId
-      updates.listId = list._id
-      destinationStatusId = list.statusId
-    }
-
-    // Reset the entry timestamp only when the card enters a different list.
-    if (updates.listId !== undefined &&!currentCard.listId.equals(updates.listId)) {
-      updates.listEnteredAt = new Date()
-    } //by Malak
-
-     // Enforce workflow rules whenever workflow is enabled.
-    if (destinationStatusId &&req.board.workflowEnabled === true) {
-
-      const currentStatusId = currentCard.statusId?.toString()
-      const newStatusId = destinationStatusId.toString()
-
-      // A transition is required only when the status changes.
-      if (currentStatusId !== newStatusId) {
-        const allowed = (req.board.workflowTransitions ?? [])
-          .map(normalizeTransition)
-          .filter(Boolean)
-          .some((t) =>
-            t.toStatusId === newStatusId &&
-            (
-              t.fromStatusIds.includes('any') ||
-              t.fromStatusIds.includes(currentStatusId)
-            )
-          )
-
-        if (!allowed) {
-          return res.status(403).json({
-            code: 'WORKFLOW_TRANSITION_NOT_ALLOWED',
-            message: 'This card cannot move to the selected status because the transition is not allowed.'
-          })
+      for (const field of editable) {
+        if (body[field] !== undefined) {
+          updates[field] = body[field]
         }
       }
-    }
+      if (updates.type !== undefined && !CARD_TYPES.includes(updates.type)) {
+        return () => res.status(400).json({ message: 'Invalid card type' })
+      }
+      if (Object.keys(updates).length === 0) {
+        return () => res.status(400).json({ message: 'Nothing to update' })
+      }
+      if (updates.title !== undefined) {
+        updates.title = String(updates.title).trim()
 
-    const updatedCard = await Card.findOneAndUpdate(
-      { _id: cardId, boardId: req.board._id },
-      { $set: { ...updates, updatedAt: new Date() } },
-      { new: true, runValidators: true }
-    )
+        if (!updates.title) {
+          return () => res.status(400).json({ message: "Title can't be empty" })
+        }
+      }
+      if (updates.dueDate === '') {
+        updates.dueDate = null
+      }
+      const dueProblem = dueDateProblem(updates.dueDate)
+      if (dueProblem) return () => res.status(400).json({ message: dueProblem })
+      if (updates.assigneeId !== undefined) {
+        const result = await checkAssignees(updates.assigneeId, req.board._id)
+        if (result.error) {
+          return () => res.status(400).json({ message: result.error })
+        }
 
-    if (!updatedCard) {
-      return res.status(404).json({ message: 'Card not found' })
-    }
+        updates.assigneeId = result.assigneeId
+      }
 
-    realtimeOf(req)?.toBoard(req.board._id, 'card:updated', { card: publicCard(updatedCard) })
+      // Fetch the current card once for list change, workflow, and story-point checks.
+      const currentCard = await Card.findOne({ _id: cardId, boardId: req.board._id }).lean()
+      if (!currentCard) {
+        return () => res.status(404).json({ message: 'Card not found' })
+      }
 
-    // Refresh the card's RAG data in the background after editing.
-    scheduleCardReindex(updatedCard._id)
+      // Determine the destination list and status.
+      let destinationStatusId = null
 
-    res.status(200).json({ card: publicCard(updatedCard) })
+      if (updates.listId !== undefined) {
+        const list = await findList(updates.listId, req.board._id)
+
+        if (!list) {
+          return () => res.status(404).json({ message: 'List not found' })
+        }
+
+        updates.listId = list._id
+        updates.statusId = list.statusId
+        destinationStatusId = list.statusId
+
+      } else if (updates.statusId !== undefined) {
+        const list = await findListByStatus(
+          updates.statusId,
+          req.board._id
+        )
+
+        if (!list) {
+          return () => res.status(400).json({
+            message: 'This status is not assigned to a list on this board'
+          })
+        }
+
+        updates.statusId = list.statusId
+        updates.listId = list._id
+        destinationStatusId = list.statusId
+      }
+
+      // Reset the entry timestamp only when the card enters a different list.
+      if (updates.listId !== undefined && String(currentCard.listId) !== String(updates.listId)) {
+        updates.listEnteredAt = new Date()
+      }
+
+      // Enforce workflow rules whenever workflow is enabled.
+      if (destinationStatusId && req.board.workflowEnabled === true) {
+        const currentStatusId = currentCard.statusId?.toString()
+        const newStatusId = destinationStatusId.toString()
+
+        // A transition is required only when the status changes.
+        if (currentStatusId !== newStatusId) {
+          const allowed = (req.board.workflowTransitions ?? [])
+            .map(normalizeTransition)
+            .filter(Boolean)
+            .some((t) =>
+              t.toStatusId === newStatusId &&
+              (
+                t.fromStatusIds.includes('any') ||
+                t.fromStatusIds.includes(currentStatusId)
+              )
+            )
+
+          if (!allowed) {
+            return () => res.status(403).json({
+              code: 'WORKFLOW_TRANSITION_NOT_ALLOWED',
+              message: 'This card cannot move to the selected status because the transition is not allowed.'
+            })
+          }
+        }
+      }
+
+      if (updates.storyPoints !== undefined || updates.type !== undefined) {
+        const next = { ...currentCard, ...updates }
+        if (updates.storyPoints !== undefined || !eligible(next)) {
+          updates.storyPoints = estimate(next, updates.storyPoints)
+        }
+      }
+
+      const updatedCard = await Card.findOneAndUpdate(
+        { _id: cardId, boardId: req.board._id },
+        { $set: { ...updates, updatedAt: new Date() } },
+        { returnDocument: 'after', runValidators: true }
+      )
+
+      if (!updatedCard) {
+        return () => res.status(404).json({ message: 'Card not found' })
+      }
+      return () => {
+        realtimeOf(req)?.toBoard(req.board._id, 'card:updated', { card: publicCard(updatedCard) })
+        scheduleCardReindex(updatedCard._id)
+        res.status(200).json({ card: publicCard(updatedCard) })
+      }
+    })
+    respond()
   })
 
   //delete a card (and its subtasks)
   router.delete('/:cardId', member, async (req, res) => {
-    const { cardId } = req.params
-    const card = await Card.findOneAndDelete({_id: cardId, boardId: req.board._id})
-    if (!card) {
-      return res.status(404).json({ message: 'Card not found' })
-    }
-
-  // Find subtasks before deleting them. by Malak
-  const subtasks = await Card.find({
-    parentId: card._id
-  }).select('_id').lean()
-
-    await Card.deleteMany({parentId: card._id}) //delete subtasks (delete all whose parent is this id)
-    await Comment.deleteMany({ cardId: card._id }) // delete all comments assoisated with it
-    realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId })
-
-    // Delete RAG chunks for the parent and all its subtasks in the background.
-    scheduleCardChunkCleanup([card._id, ...subtasks.map((subtask) => subtask._id)])
-
-    res.status(200).json({ message: 'Card deleted successfully' })
+    const respond = await boardWrite(req, async () => {
+      const { cardId } = req.params
+      const card = await Card.findOneAndDelete({ _id: cardId, boardId: req.board._id })
+      if (!card) {
+        return () => res.status(404).json({ message: 'Card not found' })
+      }
+      // Find subtasks before deleting them so we can clean up their RAG chunks.
+      const subtasks = await Card.find({ boardId: req.board._id, parentId: card._id })
+        .select('_id')
+        .lean()
+      await Card.deleteMany({ boardId: req.board._id, parentId: card._id })
+      await Comment.deleteMany({ cardId: card._id })
+      return () => {
+        realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId })
+        scheduleCardChunkCleanup([card._id, ...subtasks.map((subtask) => subtask._id)])
+        res.status(200).json({ message: 'Card deleted successfully' })
+      }
+    })
+    respond()
   })
 
   // router.get('/assignees', member, async (req, res) => {
@@ -377,7 +377,7 @@ router.get('/assignees', member, async (req, res) => {
     if(!card)
       return res.status(404).json({message:'Card not found'})
 
-  
+
     const text = req.body.text?.trim()
     if(!text)
      return res.status(400).json({message:'No comment '})
