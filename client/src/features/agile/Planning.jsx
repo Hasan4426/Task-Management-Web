@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../../api/client.js'
+import Reports from './Reports.jsx'
 import './agile.css'
 
 export default function Planning({ board, onClose }) {
+  const creation = useRef(null)
   const dialog = useRef(null)
   const [data, setData] = useState(null)
   const [selected, select] = useState('')
@@ -76,7 +78,11 @@ export default function Planning({ board, onClose }) {
       <form className="agile-row" onSubmit={async e => {
         e.preventDefault()
         const form = e.currentTarget
-        if (await write('', 'POST', Object.fromEntries(new FormData(form)))) {
+        const draft = Object.fromEntries(new FormData(form))
+        const key = JSON.stringify(draft)
+        if (creation.current?.key !== key) creation.current = { key, requestId: crypto.getRandomValues(new Uint32Array(4)).join('-') }
+        if (await write('', 'POST', { ...draft, requestId: creation.current.requestId })) {
+          creation.current = null
           form.reset()
           form.parentElement.open = false
         }
@@ -105,6 +111,7 @@ export default function Planning({ board, onClose }) {
         <h3>In this sprint</h3>{rows(sprint.items, true)}
         <h3>Available tasks and stories</h3>{rows(available, false)}
       </details>}
+      <Reports sprint={sprint} sprints={data.sprints} />
     </>}
   </dialog>
 }

@@ -26,15 +26,26 @@ export function sprintRouter({ requireAuth }) {
   })
 
   router.post('/', owner, requireJson, readJson, async (req, res) => {
-    requireObject(req.body, ['name', 'plannedStart', 'plannedEnd'])
-    const { name, plannedStart, plannedEnd } = req.body
+    requireObject(req.body, ['name', 'plannedStart', 'plannedEnd', 'requestId'])
+    const { name, plannedStart, plannedEnd, requestId } = req.body
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(requestId))) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid sprint request ID.')
+    }
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 100 ||
         !date(plannedStart) || !date(plannedEnd) || plannedEnd < plannedStart) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'Enter a sprint name and valid dates in order.')
     }
-    const sprint = await boardWrite(req, () => Sprint.create({
-      boardId: req.board._id, name: name.trim(), plannedStart, plannedEnd
-    }), true)
+    const sprint = await boardWrite(req, async () => {
+      const boardId = req.board._id
+      const prior = requestId && await Sprint.findOne({ boardId, requestId })
+      if (prior) {
+        if (prior.name !== name.trim() || prior.plannedStart !== plannedStart || prior.plannedEnd !== plannedEnd) {
+          conflict('This request ID has already been used.')
+        }
+        return prior
+      }
+      return Sprint.create({ boardId, name: name.trim(), plannedStart, plannedEnd, requestId })
+    }, true)
     res.status(201).json({ sprint })
   })
 

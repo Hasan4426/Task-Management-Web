@@ -100,7 +100,9 @@ test('sprint history, scope, permissions, conflicts and immutable outcomes', asy
   await other.patch(cards + '/' + b, { storyPoints: 3 }).expect(200)
   for (const value of [-1, 4, 1.5, '5']) await owner.patch(cards + '/' + a, { storyPoints: value }).expect(400)
   await owner.post(cards, { title: 'Child', type: 'subtask', parentId: a, listId: todo.id, storyPoints: 5 }).expect(400)
-  const id = await create()
+  const retry = () => owner.post(url, { ...plan, requestId: 'first' }).expect(201)
+  const id = (await retry()).body.sprint._id
+  assert.equal((await retry()).body.sprint._id, id)
   const second = await create()
   const path = url + '/' + id
   const f = await newList(owner, foreign, 'Foreign')

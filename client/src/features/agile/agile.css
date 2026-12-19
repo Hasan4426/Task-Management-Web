@@ -8,3 +8,16 @@
 .agile li { justify-content: space-between; overflow-wrap: anywhere; }
 .agile select { padding: 7px; max-width: 100%; font: inherit; }
 .agile label { max-width: 100%; }
+
+.agile { text-align: left; font-weight: 400; white-space: normal; }
+.agile-stats, .agile-outcomes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
+.agile-stats > div { background: #e9f2ff; border-radius: 8px; padding: 14px; }
+.agile-stats strong { display: block; color: #0055cc; font-size: 24px; }
+.agile-table { max-height: 320px; overflow: auto; }
+.agile table { width: 100%; border-collapse: collapse; }
+.agile th, .agile td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+.agile thead { position: sticky; top: 0; background: var(--surface-sunken); }
+.agile tbody th { width: 25%; overflow-wrap: anywhere; }
+.agile-metric { display: grid; grid-template-columns: 4ch 1fr; align-items: center; min-width: 95px; }
+.agile-metric span { height: 13px; border-radius: 3px; }
+.agile td { width: 37%; }

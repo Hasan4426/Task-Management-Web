@@ -59,7 +59,7 @@ export function createCardsRouter({ requireAuth }) {
     if(!Array.isArray(assigneeIds)) {
       return { error: 'assigneeIds must be an array' }
     }
-  
+
     // Check that every ID is valid
   for (const id of assigneeIds) {
     if (typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) {
@@ -172,11 +172,6 @@ export function createCardsRouter({ requireAuth }) {
       if (updates.type !== undefined && !CARD_TYPES.includes(updates.type)) {
         return () => res.status(400).json({ message: 'Invalid card type' })
       }
-       /* if (req.body.title !== undefined) updates.title = req.body.title;
-      if (req.body.description !== undefined) updates.description = req.body.description;
-      if (req.body.priority !== undefined) updates.priority = req.body.priority;
-      if (req.body.list !== undefined) updates.list = req.body.list;
-    */
       if (Object.keys(updates).length === 0) {
         return () => res.status(400).json({ message: 'Nothing to update' })
       }
@@ -196,10 +191,10 @@ export function createCardsRouter({ requireAuth }) {
         const result =await checkAssignees(updates.assigneeId,req.board._id)
          if (result.error)
           return () => res.status(400).json({ message: result.error })
-  
+
         updates.assigneeId=result.assigneeId
-  
-  
+
+
       // Determine the destination list and status.
       }
       let destinationStatusId = null
@@ -356,7 +351,7 @@ router.get('/assignees', member, async (req, res) => {
     if(!card)
       return res.status(404).json({message:'Card not found'})
 
-  
+
     const text = req.body.text?.trim()
     if(!text)
      return res.status(400).json({message:'No comment '})

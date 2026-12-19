@@ -9,7 +9,7 @@ mongoose.set('transactionAsyncLocalStorage', true)
 const { ObjectId, Mixed } = mongoose.Schema.Types
 const schema = new mongoose.Schema({
   boardId: { type: ObjectId, required: true, index: true },
-  name: String, plannedStart: String, plannedEnd: String,
+  requestId: String, name: String, plannedStart: String, plannedEnd: String,
   state: { type: String, enum: ['planned', 'active', 'completed'], default: 'planned' },
   startIndex: Number, startedAt: Date, completedAt: Date,
   items: [Mixed], baseline: [Mixed], events: [Mixed]
