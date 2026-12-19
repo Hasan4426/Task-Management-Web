@@ -25,6 +25,7 @@ export const BOARD_CHILD_COLLECTIONS = [
   'cards',
   'labels',
   'comments',
+  'sprints',
 ]
 
 export function requireObject(body, allowed) {
