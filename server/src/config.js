@@ -7,6 +7,34 @@ function invalid(name, expectation) {
   return new Error(name + ' ' + expectation)
 }
 
+function boundedInteger(env, name, fallback, min, max) {
+  const raw = (env[name] ?? '').trim()
+  if (!raw) return fallback
+  const value = Number(raw)
+  if (!/^\d+$/.test(raw) || value < min || value > max) {
+    throw invalid(name, `must be an integer from ${min} to ${max}.`)
+  }
+  return value
+}
+
+// AI comment summaries. Without an API key the feature is disabled and the rest of the app still runs.
+function loadAiSummaryConfig(env) {
+  const provider = (env.AI_SUMMARY_PROVIDER ?? '').trim().toLowerCase() || 'groq'
+  if (provider !== 'groq') throw invalid('AI_SUMMARY_PROVIDER', 'must be groq.')
+  const apiKey = (env.AI_SUMMARY_API_KEY ?? '').trim()
+  const model = (env.AI_SUMMARY_MODEL ?? '').trim() || 'openai/gpt-oss-20b'
+  if (!/^[\w./:-]{1,100}$/.test(model)) throw invalid('AI_SUMMARY_MODEL', 'must be a model identifier.')
+  return {
+    provider,
+    apiKey,
+    model,
+    timeoutMs: boundedInteger(env, 'AI_SUMMARY_TIMEOUT_MS', 15000, 1000, 60000),
+    maxOutputTokens: boundedInteger(env, 'AI_SUMMARY_MAX_OUTPUT_TOKENS', 400, 50, 2000),
+    rateLimit: boundedInteger(env, 'AI_SUMMARY_RATE_LIMIT', 5, 1, 1000),
+    rateWindowMs: boundedInteger(env, 'AI_SUMMARY_RATE_WINDOW_MINUTES', 15, 1, 1440) * 60 * 1000,
+  }
+}
+
 export function loadConfig(env = process.env) {
   const environment = env.NODE_ENV ?? 'development'
   if (!['development', 'test', 'production'].includes(environment)) {
@@ -74,6 +102,8 @@ export function loadConfig(env = process.env) {
     throw invalid('GOOGLE_CLIENT_ID', 'must be a Google OAuth web client ID.')
   }
 
+  const aiSummary = loadAiSummaryConfig(env)
+
   return {
     host,
     port,
@@ -82,6 +112,7 @@ export function loadConfig(env = process.env) {
     mongodbUri,
     mongodbDb,
     googleClientId,
+    aiSummary,
     allowedOrigins: new Set(allowedOrigins),
     sessionSecret,
     trustProxy,

@@ -13,8 +13,13 @@ src/
       google-identity.js Google ID token verification and single-use challenges
       password.js     Salted password hashing and verification
       profile-photo.js Profile photo size, type and dimension validation
+    ai/
+      comment-summary.routes.js  On-demand card comment summary endpoint and input budgeting
+      groq.provider.js           Groq OpenAI-compatible chat completions adapter
+      summary.prompt.js          Fixed system prompt and JSON comment serialization
+      summary.quota.js           In-memory per-user rate limit and in-flight lock
     boards/           Board, member and invitation routes
-    cards/            Future card/list feature (placeholder)
+    cards/            Card and comment routes
   middleware/
     auth.js           Current-user authentication middleware
     boardAccess.js    Board membership and ownership checks
@@ -117,6 +122,21 @@ Owners invite by email address under `/api/boards/:boardId/invitations`. Invitee
 view and respond to invitations under `/api/invitations`. The recipient's signed-in
 email identifies which invitations they can act on.
 
+## AI comment summaries
+
+| Method | Endpoint | Input | Success |
+|---|---|---|---|
+| POST | `/api/boards/:boardId/cards/:cardId/comment-summary` | None (reads saved comments from MongoDB) | 200 `{summary, truncated}` |
+
+Requires an authenticated board member (`X-Requested-With: XMLHttpRequest` and session cookie). Any request body is ignored; the server loads up to the 50 newest comments (within 12,000 Unicode characters) in chronological order for that card only.
+
+- **Empty thread:** returns 200 `{"summary": null, "truncated": false}` without calling the AI provider or consuming quota.
+- **Long thread:** keeps the newest comments within budget, sends them oldest-first, and returns `"truncated": true`.
+- **Disabled / missing key:** when `AI_SUMMARY_API_KEY` is blank, the endpoint returns 503 `AI_SUMMARY_UNAVAILABLE`; all other board, card, and comment features remain unaffected.
+- **Access errors:** unauthenticated requests return 401 `UNAUTHENTICATED`; outsiders, removed members, cross-board cards, or malformed IDs return 404 (`BOARD_NOT_FOUND` or `CARD_NOT_FOUND`).
+- **Limits & failures:** defaults to 5 provider-backed requests per user per 15 minutes and one in-flight generation per user (429 `RATE_LIMITED` or `SUMMARY_IN_PROGRESS` with `Retry-After`). Provider timeouts return 504 `AI_SUMMARY_TIMEOUT`; upstream overload returns 503 `AI_SUMMARY_BUSY`; other upstream/empty-output failures return 502 `AI_SUMMARY_FAILED`.
+- **Outbound data:** only comment author display names, ISO timestamps, and comment text are sent to Groq (`https://api.groq.com/openai/v1/chat/completions`). Emails, session data, internal IDs, and other cards/boards are never sent.
+
 ## Configuration
 
 Environment variables override `.env` values. The example file contains development defaults and an empty secret; run `setup:env` instead of deploying the example unchanged.
@@ -135,6 +155,13 @@ Environment variables override `.env` values. The example file contains developm
 | `TRUST_PROXY` | `false`, `1` for Render's single proxy hop, or a comma-separated list of exact trusted proxy IP addresses |
 | `SERVE_CLIENT` | `false`; set `true` to serve the compiled React frontend |
 | `GOOGLE_CLIENT_ID` | Optional Google OAuth web client ID. Enables Google sign-in and profile linking. |
+| `AI_SUMMARY_PROVIDER` | `groq` (default). |
+| `AI_SUMMARY_API_KEY` | Optional server-side Groq API key. Leave blank to disable AI summaries without affecting startup. Never prefix with `VITE_`. |
+| `AI_SUMMARY_MODEL` | `openai/gpt-oss-20b` (default); any valid Groq chat model identifier. |
+| `AI_SUMMARY_TIMEOUT_MS` | `15000` (default), integer 1000–60000 ms. |
+| `AI_SUMMARY_MAX_OUTPUT_TOKENS` | `400` (default), integer 50–2000 tokens. |
+| `AI_SUMMARY_RATE_LIMIT` | `5` (default), integer 1–1000 provider-backed requests per user per window. |
+| `AI_SUMMARY_RATE_WINDOW_MINUTES` | `15` (default), integer 1–1440 minutes. |
 
 Keep the signing secret stable across restarts so existing sessions continue working. Changing it invalidates existing cookies. Configuration validates the format, but cannot prove randomness. Keep secrets outside Git and never paste them into chat.
 
