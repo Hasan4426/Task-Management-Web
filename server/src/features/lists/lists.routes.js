@@ -226,7 +226,7 @@ export function createListsRouter({ database, requireAuth }) {
     const updatedList = await List.findOneAndUpdate(
       { _id: listId, boardId }, //find list by id and boardId to ensure it belongs to the correct board
       { minLimit, maxLimit },
-      { new: true } //return updated not old
+      { returnDocument: 'after' } //return updated not old
     ).lean()
 
     if (!updatedList) {
@@ -270,7 +270,7 @@ export function createListsRouter({ database, requireAuth }) {
     const updatedList = await List.findOneAndUpdate(
       { _id: listId, boardId },
       { title },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean()
 
     if (!updatedList) {

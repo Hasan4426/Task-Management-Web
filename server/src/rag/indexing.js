@@ -28,7 +28,7 @@ export async function reindexCard(cardId) {
   await Chunk.findOneAndUpdate(
     { cardId: card._id, kind: 'card', sourceId: card._id },
     { $set: { boardId: card.boardId, text, embedding } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   )
 }
 

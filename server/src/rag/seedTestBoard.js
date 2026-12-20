@@ -77,7 +77,7 @@ async function main() {
     const user = await User.findOneAndUpdate(
       { email: `${name.toLowerCase()}@example.test` },
       { $setOnInsert: { name, passwordHash: 'login-disabled' } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     )
     userIds[name] = user._id
     await BoardMember.create({ boardId: board._id, userId: user._id, role: 'member' })

@@ -213,7 +213,7 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
   const board = await Board.findOneAndUpdate(
     { _id: req.board._id },
     { $set: { workflowEnabled, workflowTransitions: cleaned, updatedAt: new Date() } },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean()
   if (!board) {
     throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
@@ -228,7 +228,7 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
     const board = await Board.findOneAndUpdate(
       { _id: req.board._id },
       { $set: { ...changes, updatedAt: new Date() } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!board) throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
     // Other members see the new title/background without refreshing.
