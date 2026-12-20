@@ -166,7 +166,7 @@ export function createInvitationsRouter({ database, requireAuth }) {
     const invitation = await BoardInvitation.findOneAndUpdate(
       { _id: invitationId, email: req.user.email, status: 'pending', expiresAt: { $gt: now } },
       { $set: { status: 'accepted', respondedAt: now } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!invitation) throw invitationNotFound()
 
