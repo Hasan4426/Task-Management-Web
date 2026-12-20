@@ -9,6 +9,7 @@ import { ApiError } from '../../errors.js'
 import { isBoardOwner, parseObjectId, requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { realtimeOf } from '../../realtime.js'
+import { publicCard } from '../cards/cards.shared.js'
 import { INVITATION_TTL_MS, invitationInput, loadMembers, publicBoard, publicInvitation } from './boards.shared.js'
 
 const isDuplicateKey = (error) => error.code === 11000
@@ -41,11 +42,19 @@ export function createBoardMembersRouter({ database, requireAuth }) {
     const result = await BoardMember.deleteOne({ boardId, userId: target })
     if (result.deletedCount === 0) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'This member was not found.')
 
-    await Card.updateMany({ boardId, assigneeId: target }, { $pull: { assigneeId: target } })
+    // Remember which cards had this person, then take them off those cards.
+    const assigned = await Card.find({ boardId, assigneeId: target }).select({ _id: 1 }).lean()
+    const cardIds = assigned.map((card) => card._id)
+    await Card.updateMany({ _id: { $in: cardIds } }, { $pull: { assigneeId: target } })
 
     // Everyone on the board refreshes the member list; the removed person is kicked out live.
     const realtime = realtimeOf(req)
     realtime?.toBoard(boardId, 'members:changed', { boardId: boardId.toHexString() })
+    // Send the changed cards too, so open boards drop the removed person's badge without a reload.
+    if (realtime && cardIds.length > 0) {
+      const changed = await Card.find({ _id: { $in: cardIds } }).lean()
+      for (const card of changed) realtime.toBoard(boardId, 'card:updated', { card: publicCard(card) })
+    }
     realtime?.removeUserFromBoard(boardId, target)
     res.status(204).end()
   })

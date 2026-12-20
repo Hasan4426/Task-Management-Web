@@ -298,7 +298,7 @@ test('only the owner can resend, and only pending invitations of that board', as
   await owner.post(`/api/boards/${board.id}/invitations/not-an-id/resend`).expect(404)
 })
 
-test('removing a member also takes them off the cards they were assigned to', async () => {
+test('removing a member also takes them off the cards they were assigned to, live', async () => {
   const { owner, member, board } = await boardWithMember()
   // A list needs a status: use the built-in "To Do".
   const todo = await database.statuses.findOne({ key: 'todo' })
@@ -308,7 +308,16 @@ test('removing a member also takes them off the cards they were assigned to', as
   }).expect(201)
   assert.deepEqual([...card.assigneeId].sort(), [member.user.id, owner.user.id].sort())
 
+  // The owner has the board open: the card should update without a reload.
+  const ownerSocket = await connect(owner.cookie)
+  await join(ownerSocket, board.id)
+  const updated = nextEvent(ownerSocket, 'card:updated')
+
   await owner.delete(`/api/boards/${board.id}/members/${member.user.id}`).expect(204)
+
+  const { card: live } = await updated
+  assert.equal(live.id, card.id)
+  assert.deepEqual(live.assigneeId, [owner.user.id])
 
   const { body: { cards } } = await owner.get(`/api/boards/${board.id}/cards`).expect(200)
   assert.deepEqual(cards.find((c) => c.id === card.id).assigneeId, [owner.user.id])
