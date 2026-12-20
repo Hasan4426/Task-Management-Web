@@ -25,9 +25,10 @@ Also built **board and card search** and **real-time board updates**.
   - socket signs in with the same session cookie and allowed origins as the REST API
   - only board members can join a board's room
   - events: board renamed / changed, members joined or left, member removed (kicked out live), board deleted, invitations changed
+  - removing a member also sends each card they were taken off as `card:updated`, so open boards drop their badge without a reload
 - **Resend invitation** (`POST /api/boards/:boardId/invitations/:invitationId/resend`): owner gives a pending invitation 7 more days.
 - **Fix:** card `timestamps` was passed as an ignored third `Schema` argument, so creating or listing cards returned 500.
-- **Tests:** `server/test/realtime.test.js` (board and card search, socket sign-in, membership check, live events, resend, removed members unassigned from cards).
+- **Tests:** `server/test/realtime.test.js` (board and card search, socket sign-in, membership check, live events, resend, removed members unassigned from cards, including the live card update).
 - **Frontend tests:** `client/src/features/boards/sharing.test.jsx` (Share dialog: bulk invite, typos, resend, cancel, leave, Escape; invitations list: accept, decline, errors; search: filter, keyboard, no results, card results).
 
 ## Frontend

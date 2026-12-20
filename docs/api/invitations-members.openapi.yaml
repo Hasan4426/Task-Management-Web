@@ -129,6 +129,9 @@ paths:
         - The owner can never be removed; they must delete the board instead.
 
         The removed user is also unassigned from every card on this board (`cards.assigneeId`).
+        Live updates: everyone viewing the board gets `members:changed`, plus one `card:updated`
+        (`{ card }`) for each card the user was taken off, so open boards drop their badge without
+        a reload. The removed user gets `board:access-revoked` and leaves the board's room.
       parameters:
         - $ref: '#/components/parameters/BoardId'
         - $ref: '#/components/parameters/CsrfHeader'
