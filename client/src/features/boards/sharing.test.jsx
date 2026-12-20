@@ -250,8 +250,8 @@ describe('BoardSearch', () => {
     const browser = userEvent.setup()
     render(<BoardSearch />)
 
-    await browser.type(screen.getByRole('combobox', { name: 'Search boards' }), 'team')
-    const list = await screen.findByRole('listbox', { name: 'Board results' })
+    await browser.type(screen.getByRole('combobox', { name: 'Search boards and cards' }), 'team')
+    const list = await screen.findByRole('listbox', { name: 'Search results' })
     expect(within(list).getAllByRole('option')).toHaveLength(2)
     // Typing 4 letters sends one request (debounce), with the text in the URL.
     expect(fetch).toHaveBeenCalledTimes(1)
@@ -269,7 +269,7 @@ describe('BoardSearch', () => {
     const browser = userEvent.setup()
     render(<BoardSearch />)
 
-    const input = screen.getByRole('combobox', { name: 'Search boards' })
+    const input = screen.getByRole('combobox', { name: 'Search boards and cards' })
     await browser.type(input, 'team')
     await screen.findByRole('listbox')
     await browser.keyboard('{ArrowDown}{ArrowDown}{Enter}')
@@ -283,9 +283,24 @@ describe('BoardSearch', () => {
     const browser = userEvent.setup()
     render(<BoardSearch />)
 
-    await browser.type(screen.getByRole('combobox', { name: 'Search boards' }), 'team')
+    await browser.type(screen.getByRole('combobox', { name: 'Search boards and cards' }), 'team')
     await screen.findByRole('listbox')
     await browser.click(screen.getByRole('button', { name: 'Shared with me' }))
-    expect(screen.getByRole('status')).toHaveTextContent('No shared boards match “team”.')
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing shared with you matches “team”.')
+  })
+
+  it('shows matching cards with their board and list, and opens the board', async () => {
+    const card = { id: 'card1', title: 'Team retro notes', listTitle: 'Doing', board: { ...results[1] } }
+    fakeServer({ 'GET /api/boards/search': () => json(200, { boards: [], cards: [card] }) })
+    const browser = userEvent.setup()
+    render(<BoardSearch />)
+
+    await browser.type(screen.getByRole('combobox', { name: 'Search boards and cards' }), 'retro')
+    const cards = await screen.findByRole('group', { name: 'Cards' })
+    expect(within(cards).getByRole('option')).toHaveTextContent('Team retro notes')
+    expect(within(cards).getByRole('option')).toHaveTextContent('Team shared board: Doing')
+
+    await browser.click(within(cards).getByRole('option'))
+    expect(window.location.hash).toBe('#/b/bbbbbbbbbbbbbbbbbbbbbbbb')
   })
 })

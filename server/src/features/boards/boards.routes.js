@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { ObjectId } from 'mongodb'
 import { Board } from '../../models/Board.js'
 import { BoardMember } from '../../models/BoardMember.js'
+import { Card } from '../../models/Card.js'
 import { List } from '../../models/List.js'
 import { ApiError } from '../../errors.js'
 import { requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
@@ -90,8 +91,8 @@ export function createBoardsRouter({ database, requireAuth }) {
     res.json({ boards: result, page, limit, hasMore })
   })
 
-  // Search my boards by title. Must stay above '/:boardId' so "search" is not read as a board id.
-  // Only boards I am a member of are searched, so outsiders never see private boards.
+  // Search my boards and cards by title. Must stay above '/:boardId' so "search" is not read as a board id.
+  // Only boards I am a member of are searched, so outsiders never see private boards or their cards.
   router.get('/search', requireAuth, async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
     if (!q || [...q].length > MAX_SEARCH_LENGTH) {
@@ -104,16 +105,39 @@ export function createBoardsRouter({ database, requireAuth }) {
       .select({ boardId: 1, role: 1 })
       .lean()
     const roleByBoard = new Map(memberships.map((m) => [m.boardId.toHexString(), m.role]))
+    const myBoardIds = memberships.map((m) => m.boardId)
+    const pattern = new RegExp(escapeRegExp(q), 'i') // escaped: typed characters are matched literally
 
-    const boards = await Board.find({
-      _id: { $in: memberships.map((m) => m.boardId) },
-      title: new RegExp(escapeRegExp(q), 'i'), // escaped: typed characters are matched literally
+    const [boards, cards] = await Promise.all([
+      Board.find({ _id: { $in: myBoardIds }, title: pattern }).sort({ updatedAt: -1 }).limit(MAX_SEARCH_RESULTS).lean(),
+      Card.find({ boardId: { $in: myBoardIds }, title: pattern })
+        .select({ title: 1, boardId: 1, listId: 1 })
+        .sort({ _id: -1 }) // newest cards first (an id starts with its creation time)
+        .limit(MAX_SEARCH_RESULTS)
+        .lean(),
+    ])
+
+    // Each card result shows which board and list it is in.
+    const [cardBoards, cardLists] = await Promise.all([
+      Board.find({ _id: { $in: cards.map((c) => c.boardId) } }).select({ title: 1, background: 1 }).lean(),
+      List.find({ _id: { $in: cards.map((c) => c.listId) } }).select({ title: 1 }).lean(),
+    ])
+    const boardById = new Map(cardBoards.map((b) => [b._id.toHexString(), b]))
+    const listTitleById = new Map(cardLists.map((l) => [l._id.toHexString(), l.title]))
+
+    res.json({
+      boards: boards.map((board) => publicBoard(board, { role: roleByBoard.get(board._id.toHexString()) })),
+      cards: cards.map((card) => {
+        const boardId = card.boardId.toHexString()
+        const board = boardById.get(boardId)
+        return {
+          id: card._id.toHexString(),
+          title: card.title,
+          listTitle: listTitleById.get(card.listId.toHexString()) ?? '',
+          board: { id: boardId, title: board?.title ?? '', background: board?.background, role: roleByBoard.get(boardId) },
+        }
+      }),
     })
-      .sort({ updatedAt: -1 })
-      .limit(MAX_SEARCH_RESULTS)
-      .lean()
-
-    res.json({ boards: boards.map((board) => publicBoard(board, { role: roleByBoard.get(board._id.toHexString()) })) })
   })
 
   router.get('/:boardId', member, async (req, res) => {

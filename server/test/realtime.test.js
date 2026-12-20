@@ -151,6 +151,24 @@ test('search rejects an empty or too long query, and needs sign-in', async () =>
   assert.equal((await request(app).get('/api/boards/search?q=a').expect(401)).body.error.code, 'UNAUTHENTICATED')
 })
 
+test('search finds cards on my boards, with their board and list, but not cards on other boards', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const stranger = await newUser('Stranger')
+  const todo = await database.statuses.findOne({ key: 'todo' })
+  const { body: { list } } = await owner.post(`/api/boards/${board.id}/lists`, { title: 'Doing', statusId: todo._id.toHexString() }).expect(201)
+  await owner.post(`/api/boards/${board.id}/cards`, { title: 'Quarterly Budget review', listId: list.id }).expect(201)
+
+  const { body } = await member.get('/api/boards/search?q=budget').expect(200)
+  assert.equal(body.cards.length, 1)
+  const [card] = body.cards
+  assert.equal(card.title, 'Quarterly Budget review')
+  assert.equal(card.listTitle, 'Doing')
+  assert.deepEqual([card.board.id, card.board.title, card.board.role], [board.id, 'Team board', 'member'])
+
+  // Someone who is not on the board finds nothing.
+  assert.deepEqual((await stranger.get('/api/boards/search?q=budget').expect(200)).body.cards, [])
+})
+
 // ---------- Real-time ----------
 
 test('socket connection requires a valid session and an allowed origin', async () => {
