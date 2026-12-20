@@ -1292,3 +1292,39 @@ button.role-select:hover { background: #091e4224; }
     height: 60px;
   }
 }
+
+.star-button {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: #fff;
+}
+.star-button:hover { background: rgba(255, 255, 255, 0.24); }
+.star-button path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.star-button.starred { color: #ffd54a; }
+.star-button.starred path { fill: currentColor; }
+.board-tile-wrapper { position: relative; }
+.board-tile-star { position: absolute; right: 8px; bottom: 8px; z-index: 1; background: rgba(0, 0, 0, 0.28); }
+.board-tile-star:hover { background: rgba(0, 0, 0, 0.45); }
+.board-header-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.board-header .star-button { color: var(--t-subtle, var(--text-subtle)); }
+.board-header .star-button.starred { color: #e2a400; }
+
+.archived-panel { margin-top: 16px; max-width: 720px; }
+.archived-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.archived-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.archived-color { width: 32px; height: 24px; border-radius: 4px; flex-shrink: 0; }
+.archived-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.archived-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+
+.activity-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 1200; width: min(360px, 100vw); padding: 16px;
+  overflow-y: auto; background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+}
+.activity-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.activity-header h2 { margin: 0; font-size: 18px; }
+.activity-list { list-style: none; padding: 0; margin: 0; }
+.activity-row { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.activity-row > div { min-width: 0; }
+.activity-row p { margin: 0 0 2px; line-height: 20px; overflow-wrap: anywhere; }

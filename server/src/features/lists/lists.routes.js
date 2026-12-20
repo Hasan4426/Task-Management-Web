@@ -10,6 +10,7 @@ import { MAX_LISTS_PER_BOARD, listInput, publicList } from './lists.shared.js'
 import { MAX_TITLE_LENGTH, requireObject, normalizeTransition } from '../boards/boards.shared.js'
 import { List } from '../../models/List.js' // Mongoose model
 import { realtimeOf } from '../../realtime.js'
+import { recordActivity } from '../boards/activity.js'
 
 function listNotFound() { //for reusability
   return new ApiError(404, 'LIST_NOT_FOUND', 'This list does not exist on this board.')
@@ -123,6 +124,8 @@ export function createListsRouter({ database, requireAuth }) {
       'list:created',
       createdList
     )
+
+    await recordActivity(req, boardId, 'list.created', { title })
 
     res.status(201).json({ list: createdList })
   })
@@ -267,14 +270,19 @@ export function createListsRouter({ database, requireAuth }) {
     const boardId = req.board._id
     const listId = parseObjectId(req.params.listId, listNotFound())
 
-    const updatedList = await List.findOneAndUpdate(
+    const previousList = await List.findOneAndUpdate(
       { _id: listId, boardId },
       { title },
-      { returnDocument: 'after' }
+      { returnDocument: 'before' }
     ).lean()
+    const updatedList = previousList && await List.findOne({ _id: listId, boardId }).lean()
 
     if (!updatedList) {
       throw listNotFound()
+    }
+
+    if (previousList.title !== title) {
+      await recordActivity(req, boardId, 'list.renamed', { from: previousList.title, to: title })
     }
 
     const publicUpdatedList = publicList(updatedList)
@@ -296,7 +304,7 @@ export function createListsRouter({ database, requireAuth }) {
       const boardId = req.board._id
       const listId = parseObjectId(req.params.listId, listNotFound())
 
-      const existingList = await List.exists({ _id: listId, boardId })
+      const existingList = await List.findOne({ _id: listId, boardId }).select('title').lean()
 
       if (!existingList) {
         throw listNotFound()
@@ -361,7 +369,7 @@ export function createListsRouter({ database, requireAuth }) {
 
       // Delete the list only. Its status remains in the statuses collection.
       await List.deleteOne({ _id: listId, boardId })
-      return { boardId, listId, targetListId }
+      return { boardId, listId, targetListId, title: existingList.title }
     })
 
     // Notify everyone viewing this board after the transaction commits.
@@ -373,6 +381,8 @@ export function createListsRouter({ database, requireAuth }) {
         movedCardsTo: deleted.targetListId ?? null
       }
     )
+
+    await recordActivity(req, deleted.boardId, 'list.deleted', { title: deleted.title })
 
     res.status(204).end()
   })

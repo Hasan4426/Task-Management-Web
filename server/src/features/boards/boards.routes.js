@@ -5,13 +5,16 @@ import { BoardMember } from '../../models/BoardMember.js'
 import { Card } from '../../models/Card.js'
 import { List } from '../../models/List.js'
 import { ApiError } from '../../errors.js'
-import { requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
+import { parseObjectId, requireBoardAccess, requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { realtimeOf } from '../../realtime.js'
+import { loadActivities, recordActivity } from './activity.js'
+import { createTemplateLists, publicTemplates } from './templates.js'
 import { BOARD_CHILD_COLLECTIONS, boardInput, loadMembers, publicBoard, requireObject } from './boards.shared.js'
 
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 100
+const DEFAULT_ACTIVITY_LIMIT = 20
 const MAX_SEARCH_LENGTH = 100
 const MAX_SEARCH_RESULTS = 20
 
@@ -32,9 +35,11 @@ export function createBoardsRouter({ database, requireAuth }) {
   const { db } = database
   const member = [...requireAuth, requireBoardMember]
   const owner = [...member, requireBoardOwner]
+  const access = [...requireAuth, requireBoardAccess]
+  const ownerAccess = [...access, requireBoardOwner]
 
   router.post('/', requireAuth, requireJson, readJson, async (req, res) => {
-    const { title, background } = boardInput(req.body, { partial: false })
+    const { title, background, template } = boardInput(req.body, { partial: false })
     const now = new Date()
     const ownerId = new ObjectId(req.user.id)
 
@@ -52,43 +57,58 @@ export function createBoardsRouter({ database, requireAuth }) {
     await Board.create(board)
     try {
       await BoardMember.create({ boardId: board._id, userId: ownerId, role: 'owner', joinedAt: now })
+      if (template) await createTemplateLists(board._id, template)
     } catch (error) {
-      await Board.deleteOne({ _id: board._id }).catch(() => {})
+      await Promise.allSettled([
+        Board.deleteOne({ _id: board._id }),
+        BoardMember.deleteMany({ boardId: board._id }),
+        List.deleteMany({ boardId: board._id }),
+      ])
       throw error
     }
-    res.status(201).json({ board: publicBoard(board, { role: 'owner', memberCount: 1 }) })
+    await recordActivity(req, board._id, 'board.created', { title })
+    res.status(201).json({ board: publicBoard(board, { role: 'owner', memberCount: 1, starred: false }) })
   })
 
   router.get('/', requireAuth, async (req, res) => {
     const { page, limit } = pagination(req.query)
     const userId = new ObjectId(req.user.id)
 
-    const memberships = await BoardMember.find({ userId })
-      .sort({ joinedAt: -1, _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit + 1)
-      .lean()
-    const hasMore = memberships.length > limit
-    const pageMemberships = memberships.slice(0, limit)
-    const boardIds = pageMemberships.map((m) => m.boardId)
+    const archived = req.query.archived ?? 'false'
+    if (!['true', 'false'].includes(archived)) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'archived must be true or false.')
+    }
 
-    const [boardDocs, counts] = await Promise.all([
-      Board.find({ _id: { $in: boardIds } }).lean(),
-      BoardMember.aggregate([
-        { $match: { boardId: { $in: boardIds } } },
-        { $group: { _id: '$boardId', count: { $sum: 1 } } },
-      ]),
-    ])
-    const boardsById = new Map(boardDocs.map((b) => [b._id.toHexString(), b]))
-    const countsById = new Map(counts.map((c) => [c._id.toHexString(), c.count]))
+    const memberships = await BoardMember.find({ userId }).lean()
+    const boards = await Board.find({
+      _id: { $in: memberships.map((m) => m.boardId) },
+      archivedAt: archived === 'true' ? { $ne: null } : null,
+    }).lean()
 
-    const result = pageMemberships
-      .filter((m) => boardsById.has(m.boardId.toHexString()))
-      .map((m) => publicBoard(boardsById.get(m.boardId.toHexString()), {
-        role: m.role,
-        memberCount: countsById.get(m.boardId.toHexString()) ?? 1,
-      }))
+    const rows = []
+    for (const board of boards) {
+      const membership = memberships.find((m) => m.boardId.equals(board._id))
+      rows.push({ board, membership })
+    }
+    rows.sort((x, y) => {
+      if (Boolean(x.membership.starred) !== Boolean(y.membership.starred)) return x.membership.starred ? -1 : 1
+      return y.membership.joinedAt - x.membership.joinedAt
+    })
+
+    const start = (page - 1) * limit
+    const pageRows = rows.slice(start, start + limit)
+    const hasMore = rows.length > start + limit
+
+    const result = []
+    for (const { board, membership } of pageRows) {
+      const memberCount = await BoardMember.countDocuments({ boardId: board._id })
+      result.push(publicBoard(board, { role: membership.role, memberCount, starred: Boolean(membership.starred) }))
+    }
     res.json({ boards: result, page, limit, hasMore })
+  })
+
+  router.get('/templates', requireAuth, (_req, res) => {
+    res.json({ templates: publicTemplates() })
   })
 
   // Search my boards and cards by title. Must stay above '/:boardId' so "search" is not read as a board id.
@@ -105,7 +125,7 @@ export function createBoardsRouter({ database, requireAuth }) {
       .select({ boardId: 1, role: 1 })
       .lean()
     const roleByBoard = new Map(memberships.map((m) => [m.boardId.toHexString(), m.role]))
-    const myBoardIds = memberships.map((m) => m.boardId)
+    const myBoardIds = await Board.find({ _id: { $in: memberships.map((m) => m.boardId) }, archivedAt: null }).distinct('_id')
     const pattern = new RegExp(escapeRegExp(q), 'i') // escaped: typed characters are matched literally
 
     const [boards, cards] = await Promise.all([
@@ -143,9 +163,61 @@ export function createBoardsRouter({ database, requireAuth }) {
   router.get('/:boardId', member, async (req, res) => {
     const members = await loadMembers(database, req.board._id)
     res.json({
-      board: publicBoard(req.board, { role: req.membership.role, memberCount: members.length }),
+      board: publicBoard(req.board, {
+        role: req.membership.role,
+        memberCount: members.length,
+        starred: Boolean(req.membership.starred),
+      }),
       members,
     })
+  })
+
+  router.put('/:boardId/star', access, async (req, res) => {
+    await BoardMember.updateOne({ _id: req.membership._id }, { $set: { starred: true } })
+    res.status(204).end()
+  })
+
+  router.delete('/:boardId/star', access, async (req, res) => {
+    await BoardMember.updateOne({ _id: req.membership._id }, { $unset: { starred: '' } })
+    res.status(204).end()
+  })
+
+  async function setArchived(req, archivedAt) {
+    const boardId = req.board._id
+    const board = await Board.findOneAndUpdate(
+      { _id: boardId, archivedAt: archivedAt ? null : { $ne: null } },
+      { $set: { archivedAt, updatedAt: new Date() } },
+      { returnDocument: 'after' },
+    ).lean()
+    if (board) {
+      realtimeOf(req)?.toBoard(boardId, 'board:updated', { board: publicBoard(board) })
+      await recordActivity(req, boardId, archivedAt ? 'board.archived' : 'board.restored')
+      return board
+    }
+    const current = await Board.findById(boardId).lean()
+    if (!current) throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
+    return current
+  }
+
+  router.post('/:boardId/archive', ownerAccess, async (req, res) => {
+    const board = await setArchived(req, new Date())
+    res.json({ board: publicBoard(board, { role: req.membership.role }) })
+  })
+
+  router.post('/:boardId/restore', ownerAccess, async (req, res) => {
+    const board = await setArchived(req, null)
+    res.json({ board: publicBoard(board, { role: req.membership.role }) })
+  })
+
+  router.get('/:boardId/activity', member, async (req, res) => {
+    const limit = req.query.limit === undefined ? DEFAULT_ACTIVITY_LIMIT : Number(req.query.limit)
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `limit must be 1 to ${MAX_PAGE_SIZE}.`)
+    }
+    const before = req.query.before === undefined
+      ? null
+      : parseObjectId(req.query.before, new ApiError(400, 'VALIDATION_ERROR', 'before must be an activity id.'))
+    res.json(await loadActivities(req.board._id, { before, limit }))
   })
 
 router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res) => {
@@ -231,13 +303,19 @@ router.patch('/:boardId/workflow', owner, requireJson, readJson, async (req, res
       { returnDocument: 'after' },
     ).lean()
     if (!board) throw new ApiError(404, 'BOARD_NOT_FOUND', 'This board does not exist or you do not have access to it.')
+    if (board.title !== req.board.title) {
+      await recordActivity(req, board._id, 'board.renamed', { from: req.board.title, to: board.title })
+    }
+    if (board.background !== req.board.background) {
+      await recordActivity(req, board._id, 'board.background_changed', { background: board.background })
+    }
     // Other members see the new title/background without refreshing.
     // Sent without "role": each member keeps their own role on their screen.
     realtimeOf(req)?.toBoard(board._id, 'board:updated', { board: publicBoard(board) })
     res.json({ board: publicBoard(board, { role: req.membership.role }) })
   })
 
-  router.delete('/:boardId', owner, async (req, res) => {
+  router.delete('/:boardId', ownerAccess, async (req, res) => {
     const boardId = req.board._id
     await Board.deleteOne({ _id: boardId })
     await Promise.all(BOARD_CHILD_COLLECTIONS.map((name) => db.collection(name).deleteMany({ boardId })))

@@ -11,6 +11,7 @@ import { readJson, requireJson } from '../../middleware/json.js'
 import { eligible, estimate, publicCard } from './cards.shared.js'
 import { normalizeTransition } from '../boards/boards.shared.js'
 import { realtimeOf } from '../../realtime.js'
+import { recordActivity } from '../boards/activity.js'
 import { ObjectId } from 'mongodb'
 const CARD_TYPES = ['task', 'bug', 'story']
 
@@ -170,6 +171,8 @@ export function createCardsRouter({ requireAuth }) {
     // Index the newly created card for RAG in the background.
     scheduleCardReindex(card._id)
 
+    await recordActivity(req, board._id, 'card.created', { title: card.title, list: list.title })
+
     res.status(201).json({ card: publicCard(card) })
   })
 
@@ -300,13 +303,22 @@ export function createCardsRouter({ requireAuth }) {
       if (!updatedCard) {
         return () => res.status(404).json({ message: 'Card not found' })
       }
-      return () => {
+      return async () => {
         realtimeOf(req)?.toBoard(req.board._id, 'card:updated', { card: publicCard(updatedCard) })
         scheduleCardReindex(updatedCard._id)
+        if (String(currentCard.listId) !== String(updatedCard.listId)) {
+          const [from, to] = await Promise.all([
+            findList(currentCard.listId, req.board._id),
+            findList(updatedCard.listId, req.board._id),
+          ])
+          await recordActivity(req, req.board._id, 'card.moved', {
+            title: updatedCard.title, from: from?.title ?? 'a deleted list', to: to?.title ?? 'a deleted list',
+          })
+        }
         res.status(200).json({ card: publicCard(updatedCard) })
       }
     })
-    respond()
+    await respond()
   })
 
   //delete a card (and its subtasks)
@@ -323,13 +335,14 @@ export function createCardsRouter({ requireAuth }) {
         .lean()
       await Card.deleteMany({ boardId: req.board._id, parentId: card._id })
       await Comment.deleteMany({ cardId: card._id })
-      return () => {
+      return async () => {
         realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId })
+        await recordActivity(req, req.board._id, 'card.deleted', { title: card.title })
         scheduleCardChunkCleanup([card._id, ...subtasks.map((subtask) => subtask._id)])
         res.status(200).json({ message: 'Card deleted successfully' })
       }
     })
-    respond()
+    await respond()
   })
 
   // router.get('/assignees', member, async (req, res) => {
@@ -389,6 +402,7 @@ router.get('/assignees', member, async (req, res) => {
      })
   await comment.populate('authorId', 'name email')
     realtimeOf(req)?.toBoard(req.board._id, 'comment:created', { comment: publicComment(comment) })
+    await recordActivity(req, req.board._id, 'comment.added', { title: card.title })
     res.status(201).json({ comment: publicComment(comment) })
 
   })

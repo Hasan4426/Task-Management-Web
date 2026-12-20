@@ -16,6 +16,14 @@ export const updateWorkflow = (boardId, workflowEnabled, transitions) =>apiReque
   })
 export const deleteBoard = (boardId) => apiRequest(`/api/boards/${boardId}`, { method: 'DELETE' })
 
+export const listTemplates = (signal) => apiRequest('/api/boards/templates', { signal })
+export const setBoardStarred = (boardId, starred) =>
+  apiRequest(`/api/boards/${boardId}/star`, { method: starred ? 'PUT' : 'DELETE' })
+export const archiveBoard = (boardId) => apiRequest(`/api/boards/${boardId}/archive`, { method: 'POST' })
+export const restoreBoard = (boardId) => apiRequest(`/api/boards/${boardId}/restore`, { method: 'POST' })
+export const listActivity = (boardId, before) =>
+  apiRequest(`/api/boards/${boardId}/activity${before ? `?before=${before}` : ''}`)
+
 export const listMembers = (boardId) => apiRequest(`/api/boards/${boardId}/members`)
 export const removeMember = (boardId, userId) => apiRequest(`/api/boards/${boardId}/members/${userId}`, { method: 'DELETE' })
 export const listBoardInvitations = (boardId) => apiRequest(`/api/boards/${boardId}/invitations`)
