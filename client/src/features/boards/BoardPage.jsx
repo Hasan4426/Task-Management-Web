@@ -12,6 +12,7 @@ import { CardsProvider } from '../cards/CardsContext.jsx'
 import WorkflowEditor from './WorkflowEditor.jsx'
 import { useRealtime } from '../../api/realtime.js'
 import Buddy from '../rag/Buddy.jsx'
+import BoardCardSearch from '../cards/BoardCardSearch.jsx' //by Malak
 
 // Messages shown instead of the board when it can't be displayed.
 const EMPTY_STATES = {
@@ -355,6 +356,8 @@ export default function BoardPage({ boardId }) {
       </div>
 
     <CardsProvider boardId={board.id}>
+       <BoardCardSearch /> {/* by Malak */}
+      <div className="board-canvas" ref={boardCanvasRef}></div>
       <div className="board-canvas" ref={boardCanvasRef}>
         <BoardLists
           key={listsVersion}

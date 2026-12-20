@@ -13,11 +13,13 @@ export function CardsProvider({ boardId, children }) {
   const [error, setError] = useState('')
   const [draggedId, setDraggedId] = useState(null) // card being dragged
   const [members, setMembers] = useState([]) //by Malak: stores board members
+  const [search, setSearch] = useState('') //by Malak: board card search text
 
   // load the board's cards every time the board changes
   useEffect(() => { //first time rendering also
     setCards([])//clear left cards from previous board
     setMembers([]) //by Malak: clear members from previous board
+    setSearch('') //by Malak: clear search when the board changes
     if (!boardId) return
     let cancelled = false // to prevent the old board request to overwrite the current board request
 
@@ -128,6 +130,7 @@ export function CardsProvider({ boardId, children }) {
     cardsInList,
     addCard,
     members, //by Malak
+    search, setSearch, //by Malak
     changeCard,
     removeCard,
     draggedId,

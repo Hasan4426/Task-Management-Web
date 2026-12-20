@@ -8,11 +8,13 @@ import { useCards } from './CardsContext.jsx'
 // This is the only thing ListColumn.jsx needs to render:  <ListCards listId={list.id} />
 
 export default function ListCards({ listId, statuses = [] }) {
-  const { cardsInList, addCard, draggedId, dropOn } = useCards()
+  const { cardsInList, addCard, draggedId, dropOn, search } = useCards() //by Malak: search added
   const [title, setTitle] = useState('')
   const [isOver, setIsOver] = useState(false)
   const [CardNum ,setCardNum]= useState(0)
   const cards = cardsInList(listId)
+  const query = search.trim().toLowerCase() //by Malak
+  const visibleCards = query ? cards.filter((card) => card.title.toLowerCase().includes(query)) : cards //by Malak
   function handleCount(){
   setCardNum(CardNum+1)
  }
@@ -43,7 +45,7 @@ export default function ListCards({ listId, statuses = [] }) {
         dropOn(listId)
       }}
     > 
-      {cards.map((card) => (
+      {visibleCards.map((card) => ( //by Malak: was cards.map
         
         <CardItem
           key={card.id}
@@ -53,6 +55,10 @@ export default function ListCards({ listId, statuses = [] }) {
       ))}
 
       {cards.length === 0 && <p className="tm-cards__empty">No cards yet</p>}
+
+      {cards.length > 0 && visibleCards.length === 0 && ( //by Malak
+        <p className="tm-cards__empty">No matching cards</p>
+      )}
 
       <input
         className="tm-cards__add"
