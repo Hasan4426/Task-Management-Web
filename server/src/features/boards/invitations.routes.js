@@ -41,7 +41,7 @@ export function createBoardMembersRouter({ database, requireAuth }) {
     const result = await BoardMember.deleteOne({ boardId, userId: target })
     if (result.deletedCount === 0) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'This member was not found.')
 
-    await Card.updateMany({ boardId, assigneeIds: target }, { $pull: { assigneeIds: target } })
+    await Card.updateMany({ boardId, assigneeId: target }, { $pull: { assigneeId: target } })
 
     // Everyone on the board refreshes the member list; the removed person is kicked out live.
     const realtime = realtimeOf(req)

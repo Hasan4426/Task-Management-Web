@@ -26,7 +26,7 @@ Also built **board search** and **real-time board updates**.
   - events: board renamed / changed, members joined or left, member removed (kicked out live), board deleted, invitations changed
 - **Resend invitation** (`POST /api/boards/:boardId/invitations/:invitationId/resend`): owner gives a pending invitation 7 more days.
 - **Fix:** card `timestamps` was passed as an ignored third `Schema` argument, so creating or listing cards returned 500.
-- **Tests:** `server/test/realtime.test.js` (search, socket sign-in, membership check, live events, resend).
+- **Tests:** `server/test/realtime.test.js` (search, socket sign-in, membership check, live events, resend, removed members unassigned from cards).
 - **Frontend tests:** `client/src/features/boards/sharing.test.jsx` (Share dialog: bulk invite, typos, resend, cancel, leave, Escape; invitations list: accept, decline, errors; board search: filter, keyboard, no results).
 
 ## Frontend
