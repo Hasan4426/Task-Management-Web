@@ -61,11 +61,12 @@ paths:
   /api/boards/search:
     get:
       tags: [Search]
-      summary: Search my boards by title
+      summary: Search my boards and cards by title
       description: |
-        Case-insensitive search for part of the title. Only boards the signed-in user is a
-        member of (owner or invited) are searched, so private boards of others never appear.
-        Special characters are matched literally. Newest updated first, at most 20 results.
+        Case-insensitive search for part of the title, in boards and in cards. Only boards the
+        signed-in user is a member of (owner or invited), and the cards on them, are searched, so
+        private boards and cards of others never appear. Special characters are matched literally.
+        Boards: newest updated first. Cards: newest created first. At most 20 of each.
       parameters:
         - name: q
           in: query
@@ -75,7 +76,7 @@ paths:
           example: market
       responses:
         '200':
-          description: Matching boards
+          description: Matching boards and cards
           content:
             application/json:
               schema:
@@ -85,6 +86,10 @@ paths:
                     type: array
                     maxItems: 20
                     items: { $ref: '#/components/schemas/Board' }
+                  cards:
+                    type: array
+                    maxItems: 20
+                    items: { $ref: '#/components/schemas/CardResult' }
         '400':
           description: Missing, empty or too long search text
           content:
@@ -123,7 +128,10 @@ paths:
         - A **member** can only remove themself (= leave the board).
         - The owner can never be removed; they must delete the board instead.
 
-        The removed user is also unassigned from every card on this board (`cards.assigneeIds`).
+        The removed user is also unassigned from every card on this board (`cards.assigneeId`).
+        Live updates: everyone viewing the board gets `members:changed`, plus one `card:updated`
+        (`{ card }`) for each card the user was taken off, so open boards drop their badge without
+        a reload. The removed user gets `board:access-revoked` and leaves the board's room.
       parameters:
         - $ref: '#/components/parameters/BoardId'
         - $ref: '#/components/parameters/CsrfHeader'
@@ -456,6 +464,20 @@ components:
                 id: { $ref: '#/components/schemas/ObjectId' }
                 name: { type: string }
 
+    CardResult:
+      type: object
+      description: A card found by search, with the board and list it is in.
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        title: { type: string, example: Quarterly budget review }
+        listTitle: { type: string, example: Doing }
+        board:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/ObjectId' }
+            title: { type: string, example: Team board }
+            background: { type: string, example: blue }
+            role: { type: string, enum: [owner, member] }
     Board:
       type: object
       description: Public board shape (see boards API for all fields)

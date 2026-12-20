@@ -55,6 +55,10 @@ a { color: inherit; }
 .board-search-result.active { background: #091e420f; }
 .board-search-thumb { width: 32px; height: 24px; border-radius: 3px; flex-shrink: 0; }
 .board-search-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.board-search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.board-search-where { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-search-thumb.card-thumb { width: 6px; height: 32px; }
+.board-search-results + .board-search-results { margin-top: 6px; }
 .avatar-button { border: 0; background: none; padding: 2px; border-radius: 50%; }
 
 .avatar {

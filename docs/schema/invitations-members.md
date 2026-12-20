@@ -84,5 +84,5 @@ stateDiagram-v2
 
 ## What happens on delete
 
-- **A member is removed or leaves:** their `boardMembers` row is deleted, and they are pulled from `cards.assigneeIds` on that board.
+- **A member is removed or leaves:** their `boardMembers` row is deleted, and they are pulled from `cards.assigneeId` on that board.
 - **A board is deleted:** the board is deleted first, so access is blocked immediately. Then its `boardMembers`, `boardInvitations`, lists, cards, labels and comments are deleted.

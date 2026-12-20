@@ -145,7 +145,7 @@ export function createCardsRouter({ requireAuth }) {
 
     const storyPoints = estimate({ type }, req.body.storyPoints)
     // Atomically take the next card number.
-    const updated = await Board.findByIdAndUpdate(board._id,{ $inc: { cardCounter: 1 } },{ new: true })
+    const updated = await Board.findByIdAndUpdate(board._id, { $inc: { cardCounter: 1 } }, { returnDocument: 'after' })
 
     const prefix =updated.key || String(updated.title ?? updated.name ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase() ||'CARD'
 
