@@ -4,8 +4,10 @@ import { useAuth } from '../auth/AuthContext.jsx'
 import { navigate } from '../../router.js'
 import { useAccent } from '../../theme.js'
 import { backgroundAccent, backgroundColor } from './backgrounds.js'
-import { deleteBoard, getBoard, removeMember, updateBoard } from './boardsApi.js'
+import { archiveBoard, deleteBoard, getBoard, removeMember, restoreBoard, setBoardStarred, updateBoard } from './boardsApi.js'
+import ActivityPanel from './ActivityPanel.jsx'
 import ShareDialog from './ShareDialog.jsx'
+import StarButton from './StarButton.jsx'
 import BoardLists from '../lists/BoardLists.jsx'
 import Planning from '../agile/Planning.jsx'
 import { CardsProvider } from '../cards/CardsContext.jsx'
@@ -38,6 +40,7 @@ export default function BoardPage({ boardId }) {
   const [sharing, setSharing] = useState(false)
   const [reports, setReports] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [activityOpen, setActivityOpen] = useState(false)
   const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false)
   const [listsVersion, setListsVersion] = useState(0)
   const [chatOpen, setChatOpen] = useState(false)
@@ -100,6 +103,7 @@ export default function BoardPage({ boardId }) {
   }, { boardId, enabled: state.status === 'ready' })
 
   const closeShare = useCallback(() => setSharing(false), [])
+  const closeActivity = useCallback(() => setActivityOpen(false), [])
 
   // the whole UI (buttons, header, Buddy...) takes the colour of this board
   useAccent(state.board?.background)
@@ -213,6 +217,33 @@ export default function BoardPage({ boardId }) {
     }
   }
 
+  async function handleStar() {
+    const starred = !board.starred
+    const apply = (value) => setState((s) => (s.board ? { ...s, board: { ...s.board, starred: value } } : s))
+    apply(starred)
+    try {
+      await setBoardStarred(board.id, starred)
+    } catch (failure) {
+      apply(!starred)
+      window.alert(failure.message)
+    }
+  }
+
+  async function changeArchived(request) {
+    try {
+      const { board: saved } = await request(board.id)
+      setState((s) => (s.board ? { ...s, board: { ...s.board, ...saved } } : s))
+    } catch (failure) {
+      window.alert(failure.message)
+    }
+  }
+
+  async function handleArchive() {
+    setMenuOpen(false)
+    if (!window.confirm(`Archive "${board.title}"? Nobody can change it until you restore it. Nothing is deleted.`)) return
+    await changeArchived(archiveBoard)
+  }
+
   async function handleLeave() {
     setMenuOpen(false)
 
@@ -244,16 +275,44 @@ export default function BoardPage({ boardId }) {
     setWorkflowSettingsOpen(false)
   }
 
+  if (board.archivedAt) {
+    return (
+      <main className="board-page board-page-empty">
+        <div className="empty-card">
+          <h2>{board.title} is archived</h2>
+          <p>
+            {isOwner
+              ? 'Its lists and cards are safe. Restore the board to work on it again.'
+              : 'Ask the board owner to restore it.'}
+          </p>
+          <div className="archived-actions">
+            <a className="button subtle" href="#/">Back to boards</a>
+            {isOwner && (
+              <>
+                <button type="button" className="button danger" onClick={handleDelete}>Delete board</button>
+                <button type="button" className="button primary" onClick={() => void changeArchived(restoreBoard)}>Restore board</button>
+              </>
+            )}
+            {!isOwner && <button type="button" className="button danger" onClick={handleLeave}>Leave board</button>}
+          </div>
+        </div>
+      </main>
+    )
+  }
+
   return (
     <main
       className="board-page"
       style={{ background: backgroundColor(board.background) }}
     >
       <div className="board-header">
-        <BoardTitle
-          title={board.title}
-          onSave={handleRename}
-        />
+        <div className="board-header-left">
+          <BoardTitle
+            title={board.title}
+            onSave={handleRename}
+          />
+          <StarButton starred={Boolean(board.starred)} title={board.title} onToggle={() => void handleStar()} />
+        </div>
 
         <div className="board-header-right">
           <ul className="member-stack" aria-label="Board members">
@@ -332,6 +391,23 @@ export default function BoardPage({ boardId }) {
 
                 <hr />
 
+                <button
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setActivityOpen(true)
+                  }}
+                >
+                  Activity
+                </button>
+
+                {isOwner && (
+                  <button className="menu-item" role="menuitem" onClick={() => void handleArchive()}>
+                    Archive board
+                  </button>
+                )}
+
                 {isOwner ? (
                   <button
                     className="menu-item danger"
@@ -356,8 +432,7 @@ export default function BoardPage({ boardId }) {
       </div>
 
     <CardsProvider boardId={board.id}>
-       <BoardCardSearch /> {/* by Malak */}
-      <div className="board-canvas" ref={boardCanvasRef}></div>
+      <BoardCardSearch /> {/* by Malak */}
       <div className="board-canvas" ref={boardCanvasRef}>
         <BoardLists
           key={listsVersion}
@@ -383,6 +458,8 @@ export default function BoardPage({ boardId }) {
           <Buddy mood="idle" size={44} />
         </button>
       )}
+
+      {activityOpen && <ActivityPanel boardId={board.id} onClose={closeActivity} />}
 
       {sharing && (
         <ShareDialog

@@ -38,6 +38,7 @@ function fakeApi(initial, { cards: initialCards = [], firstListError } = {}) {
     if (method === 'GET' && pathname === `${boardPath}/statuses`) return json(200, { statuses })
     if (method === 'GET' && pathname === `${boardPath}/cards`) return json(200, { cards })
     if (method === 'GET' && pathname === `${boardPath}/cards/assignees`) return json(200, { assignees: [] })
+    if (method === 'GET' && pathname === `${boardPath}/cards/labels`) return json(200, { labels: [] })
     const match = pathname.match(new RegExp(`^${boardPath}/lists(?:/([a-f0-9]{24}))?$`))
     if (!match) return failure(404, 'NOT_FOUND', 'Not found')
     const listId = match[1]

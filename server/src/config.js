@@ -21,7 +21,7 @@ function boundedInteger(env, name, fallback, min, max) {
 function loadAiSummaryConfig(env) {
   const provider = (env.AI_SUMMARY_PROVIDER ?? '').trim().toLowerCase() || 'groq'
   if (provider !== 'groq') throw invalid('AI_SUMMARY_PROVIDER', 'must be groq.')
-  const apiKey = (env.AI_SUMMARY_API_KEY ?? env.GROQ_API_KEY ?? '').trim()
+  const apiKey = (env.AI_SUMMARY_API_KEY ?? '').trim() || (env.GROQ_API_KEY ?? '').trim()
   const model = (env.AI_SUMMARY_MODEL ?? '').trim() || 'openai/gpt-oss-20b'
   if (!/^[\w./:-]{1,100}$/.test(model)) throw invalid('AI_SUMMARY_MODEL', 'must be a model identifier.')
   return {
@@ -37,7 +37,7 @@ function loadAiSummaryConfig(env) {
 
 // Buddy board chat assistant. Shares Groq API key and default model with summaries unless overridden.
 function loadAiChatConfig(env, aiSummary) {
-  const apiKey = (env.GROQ_API_KEY ?? env.AI_SUMMARY_API_KEY ?? '').trim()
+  const apiKey = (env.GROQ_API_KEY ?? '').trim() || (env.AI_SUMMARY_API_KEY ?? '').trim()
   const model = (env.AI_CHAT_MODEL ?? '').trim() || aiSummary.model
   if (!/^[\w./:-]{1,100}$/.test(model)) throw invalid('AI_CHAT_MODEL', 'must be a model identifier.')
   return {

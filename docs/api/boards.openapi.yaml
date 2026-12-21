@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: Task Management Web – Boards API
+  version: 1.0.0
+  description: |
+    Boards, starring, archiving, templates and the activity log
+    (`server/src/features/boards/boards.routes.js`).
+    Board search, members and invitations are in `invitations-members.openapi.yaml`.
+
+    **Authentication:** every endpoint needs the session cookie `sid`.
+
+    **CSRF:** every POST, PUT, PATCH and DELETE needs the header `X-Requested-With: XMLHttpRequest`.
+
+    **Access rule:** people who are not members get `404 BOARD_NOT_FOUND`.
+
+    **Archived boards:** members can still read them. Changes to the board, its lists, cards, sprints
+    and invitations get `409 BOARD_ARCHIVED`. Starring, leaving, removing a member, restoring and
+    deleting still work.
+
+    **Real-time events:** `board:updated` is sent after a board is archived or restored, and
+    `activity:created` with `{ activity }` after each new activity entry.
+servers:
+  - url: http://localhost:3000
+security:
+  - sessionCookie: []
+
+paths:
+  /api/boards:
+    get:
+      summary: List my boards, starred first, then the ones joined most recently
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - name: archived
+          in: query
+          description: true returns only archived boards, false only active ones
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: One page of boards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  boards: { type: array, items: { $ref: '#/components/schemas/Board' } }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  hasMore: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Create a board; the creator becomes its owner
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 100 }
+                background: { $ref: '#/components/schemas/Background' }
+                template: { type: string, enum: [kanban, study, bugs], description: Leave out for an empty board }
+      responses:
+        '201': { $ref: '#/components/responses/Board' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /api/boards/templates:
+    get:
+      summary: List the available board templates
+      responses:
+        '200':
+          description: Templates with the lists each one creates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, example: kanban }
+                        name: { type: string, example: Kanban }
+                        description: { type: string }
+                        lists: { type: array, items: { type: string }, example: [To Do, In Progress, Done] }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /api/boards/{boardId}:
+    parameters:
+      - $ref: '#/components/parameters/BoardId'
+    get:
+      summary: Open a board with its members
+      responses:
+        '200':
+          description: The board and its members, owner first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  board: { $ref: '#/components/schemas/Board' }
+                  members: { type: array, items: { $ref: '#/components/schemas/Member' } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Rename a board or change its background (any member)
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 100 }
+                background: { $ref: '#/components/schemas/Background' }
+      responses:
+        '200': { $ref: '#/components/responses/Board' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Delete a board and everything on it (owner only)
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/boards/{boardId}/star:
+    parameters:
+      - $ref: '#/components/parameters/BoardId'
+      - $ref: '#/components/parameters/CsrfHeader'
+    put:
+      summary: Star a board for me only
+      responses:
+        '204': { description: Starred }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Remove my star
+      responses:
+        '204': { description: Star removed }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/boards/{boardId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/BoardId'
+      - $ref: '#/components/parameters/CsrfHeader'
+    post:
+      summary: Archive a board (owner only)
+      responses:
+        '200': { $ref: '#/components/responses/Board' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/boards/{boardId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/BoardId'
+      - $ref: '#/components/parameters/CsrfHeader'
+    post:
+      summary: Restore an archived board (owner only)
+      responses:
+        '200': { $ref: '#/components/responses/Board' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/boards/{boardId}/activity:
+    get:
+      summary: Read the board's activity log, newest first
+      parameters:
+        - $ref: '#/components/parameters/BoardId'
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - name: before
+          in: query
+          description: Id of the last entry already loaded; returns the entries older than it
+          schema: { $ref: '#/components/schemas/ObjectId' }
+      responses:
+        '200':
+          description: One page of activity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activities: { type: array, items: { $ref: '#/components/schemas/Activity' } }
+                  hasMore: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: sid }
+  parameters:
+    BoardId:
+      name: boardId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ObjectId' }
+    CsrfHeader:
+      name: X-Requested-With
+      in: header
+      required: true
+      schema: { type: string, enum: [XMLHttpRequest] }
+  responses:
+    Board:
+      description: The board
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              board: { $ref: '#/components/schemas/Board' }
+    Error:
+      description: |
+        `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `OWNER_ONLY` (403),
+        `BOARD_NOT_FOUND` (404) or `BOARD_ARCHIVED` (409)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    ObjectId: { type: string, pattern: '^[a-f0-9]{24}$' }
+    Background: { type: string, enum: [blue, orange, green, red, purple, pink, lime, sky, grey], default: blue }
+    Board:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        title: { type: string }
+        background: { $ref: '#/components/schemas/Background' }
+        ownerId: { $ref: '#/components/schemas/ObjectId' }
+        role: { type: string, enum: [owner, member] }
+        memberCount: { type: integer, description: Only when listing, opening or creating a board }
+        starred: { type: boolean, description: Only when listing, opening or creating a board }
+        archivedAt: { type: string, format: date-time, nullable: true }
+        workflowEnabled: { type: boolean }
+        workflowTransitions: { type: array, items: { type: object } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Member:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [owner, member] }
+        joinedAt: { type: string, format: date-time }
+    Activity:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        action:
+          type: string
+          enum:
+            - board.created
+            - board.renamed
+            - board.background_changed
+            - board.archived
+            - board.restored
+            - member.invited
+            - member.joined
+            - member.left
+            - member.removed
+            - list.created
+            - list.renamed
+            - list.deleted
+            - card.created
+            - card.moved
+            - card.deleted
+            - comment.added
+        details:
+          type: object
+          description: Depends on the action, for example title, from and to for card.moved
+        actor:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/ObjectId' }
+            name: { type: string }
+        createdAt: { type: string, format: date-time }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: object, additionalProperties: { type: string } }

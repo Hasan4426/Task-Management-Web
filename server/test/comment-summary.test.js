@@ -477,3 +477,45 @@ test('AI configuration is validated and optional', () => {
   assert.throws(() => loadConfig({ ...baseEnv, AI_SUMMARY_MODEL: 'bad model' }), /AI_SUMMARY_MODEL/)
   assert.equal(loadConfig({ ...baseEnv, AI_SUMMARY_API_KEY: ' key ', AI_SUMMARY_MODEL: 'openai/gpt-oss-20b' }).aiSummary.model, 'openai/gpt-oss-20b')
 })
+
+test('both AI features use either nonblank API key and preserve their own key preference', () => {
+  const cases = [
+    [{}, '', ''],
+    [{ GROQ_API_KEY: '  groq  ', AI_SUMMARY_API_KEY: '' }, 'groq', 'groq'],
+    [{ GROQ_API_KEY: '  groq  ', AI_SUMMARY_API_KEY: '   ' }, 'groq', 'groq'],
+    [{ GROQ_API_KEY: '', AI_SUMMARY_API_KEY: '  summary  ' }, 'summary', 'summary'],
+    [{ GROQ_API_KEY: '   ', AI_SUMMARY_API_KEY: '  summary  ' }, 'summary', 'summary'],
+    [{ GROQ_API_KEY: '  groq  ', AI_SUMMARY_API_KEY: '  summary  ' }, 'summary', 'groq'],
+    [{ GROQ_API_KEY: 'groq' }, 'groq', 'groq'],
+    [{ AI_SUMMARY_API_KEY: 'summary' }, 'summary', 'summary'],
+  ]
+  for (const [keys, summary, chat] of cases) {
+    const config = loadConfig({ ...baseEnv, ...keys })
+    assert.equal(config.aiSummary.apiKey, summary)
+    assert.equal(config.aiChat.apiKey, chat)
+  }
+})
+
+test('Buddy chat accepts maximum valid history while retaining a bounded request body', async () => {
+  const owner = await newUser()
+  const board = (await owner.post('/api/boards', { title: 'Empty board' }).expect(201)).body.board
+  const target = createApp({
+    config, database, logger: silent, registerRoutes,
+    chatProvider: { complete() { assert.fail('Empty board should not contact the AI provider') } },
+  })
+  const path = `/api/boards/${board.id}/chat`
+  const history = Array.from({ length: 6 }, (_, index) => ({
+    role: index % 2 ? 'assistant' : 'user',
+    text: String.fromCharCode(1).repeat(2000),
+  }))
+  const body = { question: '界'.repeat(500), history }
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) > 32 * 1024)
+  const response = await owner.post(path, body, target).expect(200)
+  assert.deepEqual(response.body, { answer: 'There are no cards in the selected scope.', sources: [] })
+
+  const tooManyMessages = Array.from({ length: 7 }, () => ({ role: 'user', text: 'Hello' }))
+  errorCode(await owner.post(path, { question: 'Hello', history: tooManyMessages }, target), 400, 'VALIDATION_ERROR')
+  errorCode(await owner.post(path, { question: 'Hello', history: [{ role: 'user', text: 'x'.repeat(2001) }] }, target), 400, 'VALIDATION_ERROR')
+  errorCode(await owner.post(path, { question: 'Hello', padding: 'x'.repeat(81 * 1024) }, target), 413, 'PAYLOAD_TOO_LARGE')
+  errorCode(await owner.post(`/api/boards/${board.id}/lists`, { title: 'x'.repeat(9 * 1024) }, target), 413, 'PAYLOAD_TOO_LARGE')
+})

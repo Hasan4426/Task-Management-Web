@@ -2,6 +2,7 @@ import { User } from '../../models/User.js'
 import { BoardMember } from '../../models/BoardMember.js'
 import { ApiError } from '../../errors.js'
 import { publicProjection, publicUser } from '../auth/auth.user.js'
+import { TEMPLATE_IDS } from './templates.js'
 
 export const BACKGROUNDS = [
   'blue',
@@ -26,6 +27,8 @@ export const BOARD_CHILD_COLLECTIONS = [
   'labels',
   'comments',
   'sprints',
+  'chunks',
+  'activities',
 ]
 
 export function requireObject(body, allowed) {
@@ -47,7 +50,7 @@ export function boardInput(body, { partial }) {
     body,
     partial
       ? ['title', 'background']
-      : ['title', 'background']
+      : ['title', 'background', 'template']
   )
 
   const fields = {}
@@ -72,6 +75,14 @@ export function boardInput(body, { partial }) {
     }
   } else if (!partial) {
     result.background = BACKGROUNDS[0]
+  }
+
+  if (body.template !== undefined) {
+    if (!TEMPLATE_IDS.includes(body.template)) {
+      fields.template = 'Choose one of the available templates.'
+    } else {
+      result.template = body.template
+    }
   }
 
   if (Object.keys(fields).length) {
@@ -116,7 +127,7 @@ export function invitationInput(body) {
   return { email }
 }
 
-export function publicBoard(board, { role, memberCount } = {}) {
+export function publicBoard(board, { role, memberCount, starred } = {}) {
   return {
     id: board._id.toHexString(),
     title: board.title,
@@ -132,9 +143,11 @@ export function publicBoard(board, { role, memberCount } = {}) {
     ownerId: board.ownerId.toHexString(),
     createdAt: board.createdAt.toISOString(),
     updatedAt: board.updatedAt.toISOString(),
+    archivedAt: board.archivedAt?.toISOString() ?? null,
 
     ...(role === undefined ? {} : { role }),
     ...(memberCount === undefined ? {} : { memberCount }),
+    ...(starred === undefined ? {} : { starred }),
   }
 }
 

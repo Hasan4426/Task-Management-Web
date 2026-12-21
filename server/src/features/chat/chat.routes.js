@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { json, Router } from 'express'
 import { ApiError, logFailure } from '../../errors.js'
 import { requireBoardMember } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
@@ -11,6 +11,9 @@ import { SYSTEM_PROMPT, buildContext, buildUserMessage } from '../../rag/prompt.
 
 // the chat always uses the whole board
 const WHOLE_BOARD = { type: 'board' }
+
+// A full question and six history messages can exceed 8 KiB, especially when JSON-escaped.
+const readChatJson = json({ limit: '80kb', inflate: false })
 
 function readQuestion(body) {
   const question = typeof body?.question === 'string' ? body.question.trim() : ''
@@ -85,7 +88,7 @@ export function createChatRouter({
   })
 
   // 2. CHAT
-  router.post('/', member, requireJson, readJson, async (req, res) => {
+  router.post('/', member, requireJson, readChatJson, async (req, res) => {
     if (!provider) {
       throw new ApiError(503, 'AI_UNAVAILABLE', 'The assistant is not configured right now.')
     }

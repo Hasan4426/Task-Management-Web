@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { BACKGROUNDS } from './backgrounds.js'
-import { createBoard } from './boardsApi.js'
+import { createBoard, listTemplates } from './boardsApi.js'
 
 export default function CreateBoardPopover({ onCreated, onClose }) {
   const [title, setTitle] = useState('')
   const [background, setBackground] = useState('blue')
+  const [templates, setTemplates] = useState([])
+  const [template, setTemplate] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef(null)
@@ -21,6 +23,16 @@ export default function CreateBoardPopover({ onCreated, onClose }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    listTemplates(controller.signal)
+      .then((result) => setTemplates(result.templates))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  const chosen = templates.find((item) => item.id === template)
+
   async function handleSubmit(event) {
     event.preventDefault()
 
@@ -33,6 +45,7 @@ export default function CreateBoardPopover({ onCreated, onClose }) {
       const { board } = await createBoard({
         title: title.trim(),
         background,
+        ...(template ? { template } : {}),
       })
 
       onCreated(board)
@@ -111,6 +124,26 @@ export default function CreateBoardPopover({ onCreated, onClose }) {
 
         {!title.trim() && (
           <p className="hint">👋 Board title is required</p>
+        )}
+
+        {templates.length > 0 && (
+          <>
+            <label className="field-label" htmlFor="board-template">Template</label>
+            <select
+              id="board-template"
+              className="text-input"
+              value={template}
+              onChange={(event) => setTemplate(event.target.value)}
+            >
+              <option value="">Empty board</option>
+              {templates.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+            {chosen && (
+              <p className="hint">{chosen.description} Lists: {chosen.lists.join(', ')}.</p>
+            )}
+          </>
         )}
 
         {error && (

@@ -6,10 +6,11 @@ import { BoardMember } from '../../models/BoardMember.js'
 import { BoardInvitation } from '../../models/BoardInvitation.js'
 import { Card } from '../../models/Card.js'
 import { ApiError } from '../../errors.js'
-import { isBoardOwner, parseObjectId, requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
+import { isBoardOwner, parseObjectId, requireBoardAccess, requireBoardMember, requireBoardOwner } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { realtimeOf } from '../../realtime.js'
 import { publicCard } from '../cards/cards.shared.js'
+import { recordActivity } from './activity.js'
 import { INVITATION_TTL_MS, invitationInput, loadMembers, publicBoard, publicInvitation } from './boards.shared.js'
 
 const isDuplicateKey = (error) => error.code === 11000
@@ -27,7 +28,7 @@ export function createBoardMembersRouter({ database, requireAuth }) {
     res.json({ members: await loadMembers(database, req.board._id) })
   })
 
-  router.delete('/members/:userId', member, async (req, res) => {
+  router.delete('/members/:userId', [...requireAuth, requireBoardAccess], async (req, res) => {
     const boardId = req.board._id
     const target = parseObjectId(req.params.userId, new ApiError(404, 'MEMBER_NOT_FOUND', 'This member was not found.'))
     const leavingMyself = target.equals(new ObjectId(req.user.id))
@@ -56,6 +57,12 @@ export function createBoardMembersRouter({ database, requireAuth }) {
       for (const card of changed) realtime.toBoard(boardId, 'card:updated', { card: publicCard(card) })
     }
     realtime?.removeUserFromBoard(boardId, target)
+    if (leavingMyself) {
+      await recordActivity(req, boardId, 'member.left')
+    } else {
+      const removed = await User.findById(target).select({ name: 1 }).lean()
+      await recordActivity(req, boardId, 'member.removed', { name: removed?.name ?? 'a member' })
+    }
     res.status(204).end()
   })
 
@@ -101,6 +108,7 @@ export function createBoardMembersRouter({ database, requireAuth }) {
     }
     // If the invited person already has an account, their dashboard shows the invitation live.
     if (existingUser) realtimeOf(req)?.toUser(existingUser._id, 'invitations:changed', {})
+    await recordActivity(req, boardId, 'member.invited')
     res.status(201).json({ invitation: publicInvitation(invitation) })
   })
 
@@ -202,6 +210,7 @@ export function createInvitationsRouter({ database, requireAuth }) {
     const realtime = realtimeOf(req)
     realtime?.toBoard(board._id, 'members:changed', { boardId: board._id.toHexString() })
     realtime?.toUser(userId, 'invitations:changed', {})
+    await recordActivity(req, board._id, 'member.joined')
     res.json({ board: publicBoard(board, { role: 'member' }) })
   })
 

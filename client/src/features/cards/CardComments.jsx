@@ -17,6 +17,8 @@ export default function CardComments({ card }) {
   useEffect(() => {
     let cancelled = false
     setComments([])
+    setLoadedKey('')
+    setError('')
     getComments(boardId, card.id)
       .then((data) => {
         if (!cancelled) {
@@ -97,7 +99,8 @@ export default function CardComments({ card }) {
       )}
     </div>
 
-    {comments.length === 0 && <p className="tm-comments__empty">No comments yet</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {loadedKey === cardKey && comments.length === 0 && <p className="tm-comments__empty">No comments yet</p>}
 
     {comments.map((c) => (
       <div key={c.id} className="tm-comment">

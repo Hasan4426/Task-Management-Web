@@ -66,6 +66,7 @@ for (const status of builtInStatuses) {
       { unique: true, partialFilterExpression: { status: 'pending' } },
     )
     await boardInvitations.createIndex({ email: 1, status: 1, createdAt: -1 })
+    await db.collection('activities').createIndex({ boardId: 1, _id: -1 })
 
     return { transactions, client, db, users, boards, boardMembers, boardInvitations, lists, statuses, close }
   } catch (error) {

@@ -9,6 +9,7 @@ const boardSchema = new mongoose.Schema(
     agileRevision: Number,
     cardCounter: Number,
     key: String,
+    archivedAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },

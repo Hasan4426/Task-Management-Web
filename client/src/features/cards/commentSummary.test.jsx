@@ -169,6 +169,37 @@ describe('CardCommentSummary', () => {
 })
 
 describe('CardComments with the summary', () => {
+  it('shows the error when comments cannot be loaded', async () => {
+    const server = fakeServer()
+    server.fetch.mockResolvedValueOnce(apiError(500, 'INTERNAL_ERROR', 'Unable to load comments.'))
+    render(<CardComments card={{ id: 'c1' }} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load comments.')
+    expect(screen.queryByText('No comments yet')).not.toBeInTheDocument()
+  })
+
+  it('shows comment mutation errors and clears them after a successful retry', async () => {
+    const server = fakeServer({ comments: [{ id: 'k1', cardId: 'c1', authorName: 'Hla', text: 'First', createdAt: new Date().toISOString() }] })
+    render(<CardComments card={{ id: 'c1' }} />)
+    await screen.findByText('First')
+    const input = screen.getByPlaceholderText('Add a comment...')
+    await userEvent.type(input, 'Second')
+
+    server.fetch.mockResolvedValueOnce(apiError(400, 'VALIDATION_ERROR', 'Invalid comment.'))
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid comment.')
+    expect(input).toHaveValue('Second')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await screen.findByText('Second')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    server.fetch.mockResolvedValueOnce(apiError(403, 'FORBIDDEN', 'You can only delete your own comments.'))
+    await userEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can only delete your own comments.')
+    expect(screen.getByText('First')).toBeInTheDocument()
+  })
+
   it('shows the summary control and marks the summary stale after adding a comment', async () => {
     const server = fakeServer({ comments: [{ id: 'k1', cardId: 'c1', authorName: 'Hla', text: 'First', createdAt: new Date().toISOString() }] })
     render(<CardComments card={{ id: 'c1' }} />)

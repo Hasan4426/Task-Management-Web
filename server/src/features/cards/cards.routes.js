@@ -6,16 +6,42 @@ import { List } from '../../models/List.js'
 import { User } from '../../models/User.js'
 import { Comment } from '../../models/Comment.js'
 import { Label } from '../../models/Label.js'
-import { requireBoardMember} from '../../middleware/boardAccess.js'
+import { parseObjectId, requireBoardMember } from '../../middleware/boardAccess.js'
 import { BoardMember } from '../../models/BoardMember.js'
 import { readJson, requireJson } from '../../middleware/json.js'
-import { eligible, estimate, publicCard } from './cards.shared.js'
+import { ApiError } from '../../errors.js'
+import { eligible, estimate, PRIORITIES, publicCard } from './cards.shared.js'
 import { normalizeTransition } from '../boards/boards.shared.js'
 import { realtimeOf } from '../../realtime.js'
-import { ObjectId } from 'mongodb'
+import { recordActivity } from '../boards/activity.js'
 const CARD_TYPES = ['task', 'bug', 'story']
 
 import { reindexCard, deleteCardChunks } from '../../rag/indexing.js' //by Malak: RAG indexing
+
+function invalid(message) {
+  return new ApiError(400, 'VALIDATION_ERROR', message)
+}
+
+function notFound(resource) {
+  return new ApiError(404, `${resource.toUpperCase()}_NOT_FOUND`, `${resource} not found`)
+}
+
+function readId(value, error) {
+  return parseObjectId(typeof value === 'string' ? value.toLowerCase() : value, error)
+}
+
+function readBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw invalid('Send a JSON object.')
+  }
+  return body
+}
+
+function readText(value, message) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) throw invalid(message)
+  return text
+}
 
 function scheduleCardReindex(cardId) {
   if (process.env.NODE_ENV === 'test') return
@@ -61,7 +87,8 @@ export function createCardsRouter({ requireAuth }) {
   const currentUserId = (req) => String(req.user.id ?? req.user._id)
 
     function dueDateProblem(value) {
-    if (!value) return null
+    if (value == null || value === '') return null
+    if (typeof value !== 'string') return 'Invalid due date'
     const date = new Date(value)
     if (Number.isNaN(date.getTime())) return 'Invalid due date'
     const today = new Date()
@@ -116,49 +143,47 @@ export function createCardsRouter({ requireAuth }) {
   //create a card in a board
   router.post('/', member, requireJson, readJson, async (req, res) => {
     const board = req.board
-    const title = req.body.title?.trim()
-    const type = req.body.type || 'task'
+    const body = readBody(req.body)
+    const title = readText(body.title, 'Title is required to create a card')
+    const type = body.type ?? 'task'
     if (type !== 'subtask' && !CARD_TYPES.includes(type)) {
-      return res.status(400).json({ message: 'Invalid card type' })
+      throw invalid('Invalid card type')
     }
-    if (!title) {
-      return res.status(400).json({ message: 'Title is required to create a card' })
+    const priority = body.priority ?? 'medium'
+    if (!PRIORITIES.includes(priority)) {
+      throw invalid('Invalid priority')
     }
-    if (!req.body.listId) {
-      return res.status(400).json({ message: 'Choose a list for this card' })
+    if (body.description !== undefined && typeof body.description !== 'string') {
+      throw invalid('Description must be text')
     }
-    const list = await findList(req.body.listId, board._id)
+    const listId = readId(body.listId, invalid('Choose a valid list for this card'))
+    const list = await findList(listId, board._id)
 
     if (!list) {
-      return res.status(404).json({ message: 'List not found' })
+      throw notFound('List')
     }
-    const dueProblem = dueDateProblem(req.body.dueDate)
-    if (dueProblem) return res.status(400).json({ message: dueProblem })
-    const validated=await checkAssignees(req.body.assigneeId||[],board._id)
-    //assignesid=validated.assigneeId
-    if (validated.error) 
-      return res.status(400).json({ message: validated.error })
+    const dueProblem = dueDateProblem(body.dueDate)
+    if (dueProblem) throw invalid(dueProblem)
+    const validated = await checkAssignees(body.assigneeId === undefined ? [] : body.assigneeId, board._id)
+    if (validated.error) throw invalid(validated.error)
     let parentCard = null
 
     if (type === 'subtask') {
-      if (!req.body.parentId) {
-        return res.status(400).json({ message: 'A subtask needs a parent' })
-      }
-
-      parentCard = await Card.findOne({ _id: req.body.parentId,boardId: board._id })
+      const parentId = readId(body.parentId, invalid('A subtask needs a valid parent'))
+      parentCard = await Card.findOne({ _id: parentId, boardId: board._id })
       if (!parentCard) {
-        return res.status(404).json({ message: 'Parent card not found' })
+        throw notFound('Card')
       }
 
       if (parentCard.type === 'subtask') {
-        return res.status(400).json({ message: "A subtask can't have subtasks" })
+        throw invalid("A subtask can't have subtasks")
       }
     }
    //rank
    // rank: put the new card at the bottom of its list
     const last = await Card.findOne({ boardId: board._id, listId: list._id }).sort({ rank: -1 }).select('rank').lean()
-    const rank = last ? last.rank + 1000 : 1000
-    const storyPoints = estimate({ type }, req.body.storyPoints)
+    const rank = (last?.rank ?? 0) + 1000
+    const storyPoints = estimate({ type }, body.storyPoints)
     // Atomically take the next card number.
     const updated = await Board.findByIdAndUpdate(board._id, { $inc: { cardCounter: 1 } }, { returnDocument: 'after' })
 
@@ -167,14 +192,14 @@ export function createCardsRouter({ requireAuth }) {
     const card = await Card.create({
       key: `${prefix}-${updated.cardCounter}`,
       title,
-      description: req.body.description || '',
+      description: body.description ?? '',
       boardId: board._id,
       listId: list._id,
       statusId: list.statusId,
       assigneeId: validated.assigneeId,
       type,
-      priority: req.body.priority || 'medium',
-      dueDate: req.body.dueDate || null,
+      priority,
+      dueDate: body.dueDate || null,
       parentId: parentCard ? parentCard._id : null,
       storyPoints,
       rank: rank
@@ -185,15 +210,16 @@ export function createCardsRouter({ requireAuth }) {
     // Index the newly created card for RAG in the background.
     scheduleCardReindex(card._id)
 
+    await recordActivity(req, board._id, 'card.created', { title: card.title, list: list.title })
+
     res.status(201).json({ card: publicCard(card) })
   })
 
   //edit / move a card
   router.patch('/:cardId', member, requireJson, readJson, async (req, res) => {
+    const cardId = readId(req.params.cardId, notFound('Card'))
+    const body = readBody(req.body)
     const respond = await boardWrite(req, async () => {
-      const { cardId } = req.params
-      const body = req.body
-
       const editable = ['storyPoints','title','description','dueDate','priority','listId','statusId','rank','assigneeId','type','labelIds']
 
       const updates = {}
@@ -204,30 +230,32 @@ export function createCardsRouter({ requireAuth }) {
         }
       }
       if (updates.type !== undefined && !CARD_TYPES.includes(updates.type)) {
-        return  res.status(400).json({ message: 'Invalid card type' })
+        throw invalid('Invalid card type')
       }
-    if (updates.rank !== undefined && !Number.isFinite(updates.rank)) {
-      return res.status(400).json({ message: 'Invalid rank' })
-    }
+      if (updates.rank !== undefined && !Number.isFinite(updates.rank)) {
+        throw invalid('Invalid rank')
+      }
       if (Object.keys(updates).length === 0) {
-        return  res.status(400).json({ message: 'Nothing to update' })
+        throw invalid('Nothing to update')
       }
       if (updates.title !== undefined) {
-        updates.title = String(updates.title).trim()
-
-        if (!updates.title) {
-          return () => res.status(400).json({ message: "Title can't be empty" })
-        }
+        updates.title = readText(updates.title, "Title can't be empty")
+      }
+      if (updates.description !== undefined && typeof updates.description !== 'string') {
+        throw invalid('Description must be text')
+      }
+      if (updates.priority !== undefined && !PRIORITIES.includes(updates.priority)) {
+        throw invalid('Invalid priority')
       }
       if (updates.dueDate === '') {
         updates.dueDate = null
       }
       const dueProblem = dueDateProblem(updates.dueDate)
-      if (dueProblem) return () => res.status(400).json({ message: dueProblem })
+      if (dueProblem) throw invalid(dueProblem)
       if (updates.assigneeId !== undefined) {
         const result = await checkAssignees(updates.assigneeId, req.board._id)
         if (result.error) {
-          return () => res.status(400).json({ message: result.error })
+          throw invalid(result.error)
         }
 
         updates.assigneeId = result.assigneeId
@@ -236,17 +264,21 @@ export function createCardsRouter({ requireAuth }) {
       // Fetch the current card once for list change, workflow, and story-point checks.
       const currentCard = await Card.findOne({ _id: cardId, boardId: req.board._id }).lean()
       if (!currentCard) {
-        return () => res.status(404).json({ message: 'Card not found' })
+        throw notFound('Card')
       }
 
       // Determine the destination list and status.
       let destinationStatusId = null
 
+      if (updates.statusId !== undefined) {
+        updates.statusId = readId(updates.statusId, invalid('Choose a valid status'))
+      }
       if (updates.listId !== undefined) {
-        const list = await findList(updates.listId, req.board._id)
+        const listId = readId(updates.listId, invalid('Choose a valid list'))
+        const list = await findList(listId, req.board._id)
 
         if (!list) {
-          return () => res.status(404).json({ message: 'List not found' })
+          throw notFound('List')
         }
 
         updates.listId = list._id
@@ -260,9 +292,7 @@ export function createCardsRouter({ requireAuth }) {
         )
 
         if (!list) {
-          return () => res.status(400).json({
-            message: 'This status is not assigned to a list on this board'
-          })
+          throw invalid('This status is not assigned to a list on this board')
         }
 
         updates.statusId = list.statusId
@@ -294,43 +324,30 @@ export function createCardsRouter({ requireAuth }) {
             )
 
           if (!allowed) {
-            return res.status(403).json({
-              code: 'WORKFLOW_TRANSITION_NOT_ALLOWED',
-              message: 'This card cannot move to the selected status because the transition is not allowed.'
-            })
+            throw new ApiError(
+              403,
+              'WORKFLOW_TRANSITION_NOT_ALLOWED',
+              'This card cannot move to the selected status because the transition is not allowed.'
+            )
           }
         }
       }
-    //labels
-    if (updates.labelIds !== undefined) {
-
-  if (!Array.isArray(updates.labelIds)) {
-    return res.status(400).json({
-      message: 'labelIds must be an array'
-    })
-  }
-
-  const uniqueIds = [...new Set(updates.labelIds.map(String))]
-
-  if (!uniqueIds.every((id) => /^[a-f\d]{24}$/i.test(id))) {
-    return res.status(400).json({
-      message: 'Invalid label ID'
-    })
-  }
-
-  const labels = await Label.find({
-    _id: { $in: uniqueIds },
-    boardId: req.board._id
-  }).select('_id')
-
-  if (labels.length !== uniqueIds.length) {
-    return res.status(400).json({
-      message: 'One or more labels do not belong to this board'
-    })
-  }
-
-  updates.labelIds = uniqueIds
-}
+      if (updates.labelIds !== undefined) {
+        if (!Array.isArray(updates.labelIds)) {
+          throw invalid('labelIds must be an array')
+        }
+        const uniqueIds = [...new Set(updates.labelIds.map((id) =>
+          readId(id, invalid('Invalid label ID')).toHexString()
+        ))]
+        const labels = await Label.find({
+          _id: { $in: uniqueIds },
+          boardId: req.board._id
+        }).select('_id')
+        if (labels.length !== uniqueIds.length) {
+          throw invalid('One or more labels do not belong to this board')
+        }
+        updates.labelIds = uniqueIds
+      }
       if (updates.storyPoints !== undefined || updates.type !== undefined) {
         const next = { ...currentCard, ...updates }
         if (updates.storyPoints !== undefined || !eligible(next)) {
@@ -345,24 +362,33 @@ export function createCardsRouter({ requireAuth }) {
       )
 
       if (!updatedCard) {
-        return () => res.status(404).json({ message: 'Card not found' })
+        throw notFound('Card')
       }
-      return () => {
+      return async () => {
         realtimeOf(req)?.toBoard(req.board._id, 'card:updated', { card: publicCard(updatedCard) })
         scheduleCardReindex(updatedCard._id)
+        if (String(currentCard.listId) !== String(updatedCard.listId)) {
+          const [from, to] = await Promise.all([
+            findList(currentCard.listId, req.board._id),
+            findList(updatedCard.listId, req.board._id),
+          ])
+          await recordActivity(req, req.board._id, 'card.moved', {
+            title: updatedCard.title, from: from?.title ?? 'a deleted list', to: to?.title ?? 'a deleted list',
+          })
+        }
         res.status(200).json({ card: publicCard(updatedCard) })
       }
     })
-    respond()
+    await respond()
   })
 
   //delete a card (and its subtasks)
   router.delete('/:cardId', member, async (req, res) => {
+    const cardId = readId(req.params.cardId, notFound('Card'))
     const respond = await boardWrite(req, async () => {
-      const { cardId } = req.params
       const card = await Card.findOneAndDelete({ _id: cardId, boardId: req.board._id })
       if (!card) {
-        return () => res.status(404).json({ message: 'Card not found' })
+        throw notFound('Card')
       }
       // Find subtasks before deleting them so we can clean up their RAG chunks.
       const subtasks = await Card.find({ boardId: req.board._id, parentId: card._id })
@@ -370,13 +396,14 @@ export function createCardsRouter({ requireAuth }) {
         .lean()
       await Card.deleteMany({ boardId: req.board._id, parentId: card._id })
       await Comment.deleteMany({ cardId: card._id })
-      return () => {
-        realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId })
+      return async () => {
+        realtimeOf(req)?.toBoard(req.board._id, 'card:deleted', { cardId: cardId.toHexString() })
+        await recordActivity(req, req.board._id, 'card.deleted', { title: card.title })
         scheduleCardChunkCleanup([card._id, ...subtasks.map((subtask) => subtask._id)])
         res.status(200).json({ message: 'Card deleted successfully' })
       }
     })
-    respond()
+    await respond()
   })
 
   // router.get('/assignees', member, async (req, res) => {
@@ -408,51 +435,52 @@ router.get('/assignees', member, async (req, res) => {
 })
 
 //get comments 
-  router.get('/:cardId/comments', member, async(req,res)=>{
+  router.get('/:cardId/comments', member, async (req, res) => {
     //if the card it belongs to with the same board
-    const card = await Card.findOne({_id:req.params.cardId,boardId:req.board._id})
-    if(!card)
-      return res.status(404).json({message:'Card not found'})
+    const cardId = readId(req.params.cardId, notFound('Card'))
+    const card = await Card.findOne({ _id: cardId, boardId: req.board._id })
+    if (!card) throw notFound('Card')
     // get comments and sort them
     const comments = await Comment.find({cardId:card._id}).sort('-createdAt').populate('authorId', 'name email')
     res.status(200).json({ comments: comments.map(publicComment) })
 
   })
   //add a comment 
-  router.post('/:cardId/comments',member ,readJson,requireJson , async(req,res)=>{
-    const card = await Card.findOne({_id:req.params.cardId,boardId:req.board._id})
-    if(!card)
-      return res.status(404).json({message:'Card not found'})
+  router.post('/:cardId/comments', member, requireJson, readJson, async (req, res) => {
+    const cardId = readId(req.params.cardId, notFound('Card'))
+    const card = await Card.findOne({ _id: cardId, boardId: req.board._id })
+    if (!card) throw notFound('Card')
 
-
-    const text = req.body.text?.trim()
-    if(!text)
-     return res.status(400).json({message:'No comment '})
-    const comment= await Comment.create({
-     boardId: req.board._id,
+    const text = readText(readBody(req.body).text, 'Comment text is required')
+    if (text.length > 2000) throw invalid('Comment must contain at most 2000 characters')
+    const comment = await Comment.create({
+      boardId: req.board._id,
       cardId: card._id,
       authorId: currentUserId(req), // from the login, never from the request body
       text,
-     })
-  await comment.populate('authorId', 'name email')
+    })
+    await comment.populate('authorId', 'name email')
     realtimeOf(req)?.toBoard(req.board._id, 'comment:created', { comment: publicComment(comment) })
+    await recordActivity(req, req.board._id, 'comment.added', { title: card.title })
     res.status(201).json({ comment: publicComment(comment) })
 
   })
 
   //delete comment
-  router.delete('/:cardId/comments/:commentId',member ,async(req,res)=>{
+  router.delete('/:cardId/comments/:commentId', member, async (req, res) => {
+    const cardId = readId(req.params.cardId, notFound('Card'))
+    const commentId = readId(req.params.commentId, notFound('Comment'))
     const comment = await Comment.findOne({
-      _id: req.params.commentId,
-      cardId: req.params.cardId,
+      _id: commentId,
+      cardId,
       boardId: req.board._id,
     })
-    if (!comment) return res.status(404).json({ message: 'Comment not found' })
+    if (!comment) throw notFound('Comment')
     if (String(comment.authorId) !== currentUserId(req)) {
-      return res.status(403).json({ message: 'You can only delete your own comments' })
+      throw new ApiError(403, 'COMMENT_AUTHOR_ONLY', 'You can only delete your own comments')
     }
     await comment.deleteOne()
-    realtimeOf(req)?.toBoard(req.board._id, 'comment:deleted', { cardId: req.params.cardId, commentId: req.params.commentId })
+    realtimeOf(req)?.toBoard(req.board._id, 'comment:deleted', { cardId: cardId.toHexString(), commentId: commentId.toHexString() })
     res.status(200).json({ message: 'Comment deleted' })
   })
 
@@ -473,11 +501,7 @@ router.get('/labels', member, async (req, res) => {
 
 // Create a label
 router.post('/labels', member, requireJson, readJson, async (req, res) => {
-  const name = req.body.name?.trim()
-
-  if (!name) {
-    return res.status(400).json({ error: 'Label name is required' })
-  }
+  const name = readText(readBody(req.body).name, 'Label name is required')
 
   const color =
     LABEL_COLORS[Math.floor(Math.random() * LABEL_COLORS.length)]
