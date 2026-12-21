@@ -78,9 +78,9 @@ import { slotFromPointer } from './CardRank.js'
 export default function ListCards({ listId,statuses = [] }) {
   const { cardsInList, addCard, draggedId, dropOn, search } = useCards() //by Malak: search added
   const [title, setTitle] = useState('')
+  const cards = cardsInList(listId) // get all cards in the list remove
   const [isOver, setIsOver] = useState(false)
   const [CardNum ,setCardNum]= useState(0)
-  const cards = cardsInList(listId)
   const query = search.trim().toLowerCase() //by Malak
   const visibleCards = query ? cards.filter((card) => card.title.toLowerCase().includes(query)) : cards //by Malak
   function handleCount(){
@@ -90,7 +90,7 @@ export default function ListCards({ listId,statuses = [] }) {
   const [dropSlot, setDropSlot] = useState(null)
   const container = useRef(null)
 
-  const cards = cardsInList(listId) // get all cards in the list remove
+  
   const others = cards.filter((c) => c.id !== draggedId)//remove the card being dragged so only the other cards 
 
   const hovering = dropSlot !== null // check we are still hovering (valid position to drop on but not used yet )

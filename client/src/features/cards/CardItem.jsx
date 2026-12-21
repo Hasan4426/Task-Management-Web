@@ -41,8 +41,7 @@ const formatDate = (iso) =>
   return `${elapsedDays} day${elapsedDays === 1 ? '' : 's'}`
 }
 
-export default function CardItem({ card, statuses = [] }) {
-  const { changeCard, removeCard, draggedId, setDraggedId } = useCards()
+
 export default function CardItem({ card, statuses = [] ,dropMark}) {
   const { changeCard, removeCard, draggedId, setDraggedId,labels } = useCards()
 
