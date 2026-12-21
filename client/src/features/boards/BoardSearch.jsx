@@ -5,10 +5,10 @@ import { searchBoards } from './boardsApi.js'
 
 const SEARCH_DELAY_MS = 250
 
-// Trello-style search box in the header: results appear in a dropdown while typing.
+// Trello-style search box in the header: boards and cards appear in a dropdown while typing.
 export default function BoardSearch() {
   const [query, setQuery] = useState('')
-  const [state, setState] = useState({ status: 'idle', boards: [], error: '' })
+  const [state, setState] = useState({ status: 'idle', boards: [], cards: [], error: '' })
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1) // highlighted result for keyboard use
   const [filter, setFilter] = useState('all') // 'all' | 'shared'
@@ -18,19 +18,19 @@ export default function BoardSearch() {
   useEffect(() => {
     const q = query.trim()
     if (!q) {
-      setState({ status: 'idle', boards: [], error: '' })
+      setState({ status: 'idle', boards: [], cards: [], error: '' })
       return undefined
     }
     const controller = new AbortController()
     const timer = setTimeout(() => {
       setState((previous) => ({ ...previous, status: 'loading', error: '' }))
       searchBoards(q, controller.signal)
-        .then(({ boards }) => {
-          setState({ status: 'ready', boards, error: '' })
+        .then(({ boards, cards = [] }) => {
+          setState({ status: 'ready', boards, cards, error: '' })
           setActive(-1)
         })
         .catch((failure) => {
-          if (!controller.signal.aborted) setState({ status: 'error', boards: [], error: failure.message })
+          if (!controller.signal.aborted) setState({ status: 'error', boards: [], cards: [], error: failure.message })
         })
     }, SEARCH_DELAY_MS)
     return () => {
@@ -46,14 +46,22 @@ export default function BoardSearch() {
     return () => document.removeEventListener('mousedown', onDown)
   }, [])
 
-  function openBoard(board) {
+  // A board result opens that board; a card result opens the board the card is on.
+  function openBoard(boardId) {
     setOpen(false)
     setQuery('')
-    navigate(`/b/${board.id}`)
+    navigate(`/b/${boardId}`)
   }
 
-  // "Shared with you" = boards where I am a member but not the owner.
-  const results = filter === 'shared' ? state.boards.filter((board) => board.role === 'member') : state.boards
+  // "Shared with you" = boards where I am a member but not the owner (and the cards on them).
+  const shared = filter === 'shared'
+  const boards = shared ? state.boards.filter((board) => board.role === 'member') : state.boards
+  const cards = shared ? state.cards.filter((card) => card.board.role === 'member') : state.cards
+  // One list for the keyboard: boards first, then cards.
+  const results = [
+    ...boards.map((board) => ({ boardId: board.id })),
+    ...cards.map((card) => ({ boardId: card.board.id })),
+  ]
 
   function chooseFilter(next) {
     setFilter(next)
@@ -74,19 +82,30 @@ export default function BoardSearch() {
       setActive((index) => (index <= 0 ? count - 1 : index - 1))
     } else if (event.key === 'Enter' && count) {
       event.preventDefault()
-      openBoard(results[active >= 0 ? active : 0])
+      openBoard(results[active >= 0 ? active : 0].boardId)
     }
   }
+
+  // Props shared by every result row; `index` is its place in `results`.
+  const optionProps = (index, boardId) => ({
+    id: `board-search-result-${index}`,
+    role: 'option',
+    'aria-selected': index === active,
+    className: 'board-search-result' + (index === active ? ' active' : ''),
+    onMouseDown: (event) => event.preventDefault(),
+    onMouseEnter: () => setActive(index),
+    onClick: () => openBoard(boardId),
+  })
 
   const showDropdown = open && query.trim() !== ''
 
   return <div className="board-search" ref={wrapper}>
-    <label className="visually-hidden" htmlFor="board-search-input">Search boards</label>
+    <label className="visually-hidden" htmlFor="board-search-input">Search boards and cards</label>
     <input
       id="board-search-input"
       className="board-search-input"
       type="search"
-      placeholder="Search boards"
+      placeholder="Search"
       autoComplete="off"
       value={query}
       role="combobox"
@@ -98,7 +117,6 @@ export default function BoardSearch() {
       onKeyDown={onKeyDown}
     />
     {showDropdown && <div className="popover board-search-popover">
-      <p className="menu-label">Boards</p>
       <div className="board-search-filters" role="group" aria-label="Filter results">
         {[['all', 'All'], ['shared', 'Shared with me']].map(([value, label]) => (
           <button key={value} type="button" aria-pressed={filter === value}
@@ -109,24 +127,35 @@ export default function BoardSearch() {
           </button>
         ))}
       </div>
-      {state.status === 'loading' && state.boards.length === 0 && <p className="muted" role="status">Searching…</p>}
+      {state.status === 'loading' && results.length === 0 && <p className="muted" role="status">Searching…</p>}
       {state.status === 'error' && <p className="form-error" role="alert">{state.error}</p>}
       {state.status === 'ready' && results.length === 0 && <p className="muted" role="status">
-        {filter === 'shared' ? 'No shared boards match' : 'No boards match'} “{query.trim()}”.
+        {shared ? 'Nothing shared with you matches' : 'No boards or cards match'} “{query.trim()}”.
       </p>}
-      {results.length > 0 && <ul id="board-search-results" className="board-search-results" role="listbox" aria-label="Board results">
-        {results.map((board, index) => (
-          <li key={board.id} id={`board-search-result-${index}`} role="option" aria-selected={index === active}
-            className={'board-search-result' + (index === active ? ' active' : '')}
-            onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => setActive(index)}
-            onClick={() => openBoard(board)}>
-            <span className="board-search-thumb" style={{ background: backgroundColor(board.background) }} aria-hidden="true" />
-            <span className="board-search-title">{board.title}</span>
-            {board.role === 'member' && <span className="muted">Shared with you</span>}
-          </li>
-        ))}
-      </ul>}
+      {results.length > 0 && <div id="board-search-results" role="listbox" aria-label="Search results">
+        {boards.length > 0 && <ul className="board-search-results" role="group" aria-labelledby="board-search-boards">
+          <li id="board-search-boards" role="presentation" className="menu-label">Boards</li>
+          {boards.map((board, index) => (
+            <li key={board.id} {...optionProps(index, board.id)}>
+              <span className="board-search-thumb" style={{ background: backgroundColor(board.background) }} aria-hidden="true" />
+              <span className="board-search-title">{board.title}</span>
+              {board.role === 'member' && <span className="muted">Shared with you</span>}
+            </li>
+          ))}
+        </ul>}
+        {cards.length > 0 && <ul className="board-search-results" role="group" aria-labelledby="board-search-cards">
+          <li id="board-search-cards" role="presentation" className="menu-label">Cards</li>
+          {cards.map((card, i) => (
+            <li key={card.id} {...optionProps(boards.length + i, card.board.id)}>
+              <span className="board-search-thumb card-thumb" style={{ background: backgroundColor(card.board.background) }} aria-hidden="true" />
+              <span className="board-search-text">
+                <span className="board-search-title">{card.title}</span>
+                <span className="muted board-search-where">{card.board.title}{card.listTitle && `: ${card.listTitle}`}</span>
+              </span>
+            </li>
+          ))}
+        </ul>}
+      </div>}
     </div>}
   </div>
 }

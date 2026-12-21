@@ -3,11 +3,13 @@ import mongoose from 'mongoose'
 const { ObjectId } = mongoose.Schema.Types
 const cardSchema = new mongoose.Schema(
   {
+    storyPoints: { type: Number, default: null, enum: [0, 1, 2, 3, 5, 8, 13, 21, null] },
     key: String,
     title: { type: String, required: true },
     description: { type: String, default: '' },
     boardId: { type: ObjectId, required: true },
     listId: { type: ObjectId, required: true },
+    listEnteredAt: {type: Date,default: Date.now}, //by Malak
     statusId: ObjectId,
     type: {type: String, enum: ['task', 'story', 'subtask','bug'],default: 'task'},
     labelIds: [{type: ObjectId,ref: 'Label'}],

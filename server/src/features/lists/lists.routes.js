@@ -1,3 +1,4 @@
+import { boardWrite } from '../agile/history.js'
 import { Router } from 'express' 
 import { ObjectId } from 'mongodb' // 
 import { Status } from '../../models/Status.js'
@@ -6,8 +7,9 @@ import { ApiError } from '../../errors.js'
 import { parseObjectId, requireBoardMember } from '../../middleware/boardAccess.js'
 import { readJson, requireJson } from '../../middleware/json.js'
 import { MAX_LISTS_PER_BOARD, listInput, publicList } from './lists.shared.js'
-import { MAX_TITLE_LENGTH, requireObject } from '../boards/boards.shared.js'
+import { MAX_TITLE_LENGTH, requireObject, normalizeTransition } from '../boards/boards.shared.js'
 import { List } from '../../models/List.js' // Mongoose model
+import { realtimeOf } from '../../realtime.js'
 
 function listNotFound() { //for reusability
   return new ApiError(404, 'LIST_NOT_FOUND', 'This list does not exist on this board.')
@@ -113,7 +115,16 @@ export function createListsRouter({ database, requireAuth }) {
       position: lastList ? lastList.position + 1 : 0
     })
 
-    res.status(201).json({ list: publicList(newList.toObject()) })
+    const createdList = publicList(newList.toObject())
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:created',
+      createdList
+    )
+
+    res.status(201).json({ list: createdList })
   })
 
 
@@ -158,12 +169,18 @@ export function createListsRouter({ database, requireAuth }) {
         List.updateOne({ _id: id, boardId }, { position })
       )
     )
+    const updatedLists = await List.find({ boardId }).sort({ position: 1, _id: 1 }).lean()
 
-    const updatedLists = await List.find({ boardId })
-      .sort({ position: 1 })
-      .lean()
+    const publicLists = updatedLists.map(publicList)
 
-    res.json({ lists: updatedLists.map(publicList) })
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:reordered',
+      publicLists
+    )
+
+    res.json({ lists: publicLists })
   })
 
 
@@ -209,14 +226,23 @@ export function createListsRouter({ database, requireAuth }) {
     const updatedList = await List.findOneAndUpdate(
       { _id: listId, boardId }, //find list by id and boardId to ensure it belongs to the correct board
       { minLimit, maxLimit },
-      { new: true } //return updated not old
+      { returnDocument: 'after' } //return updated not old
     ).lean()
 
     if (!updatedList) {
       throw listNotFound()
     }
 
-    res.json({ list: publicList(updatedList) })
+    const publicUpdatedList = publicList(updatedList)
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:updated',
+      publicUpdatedList
+    )
+
+    res.json({ list: publicUpdatedList })
   })
 
 
@@ -244,12 +270,21 @@ export function createListsRouter({ database, requireAuth }) {
     const updatedList = await List.findOneAndUpdate(
       { _id: listId, boardId },
       { title },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean()
 
     if (!updatedList) {
       throw listNotFound()
     }
+
+    const publicUpdatedList = publicList(updatedList)
+
+    // Notify everyone viewing this board.
+    realtimeOf(req)?.toBoard(
+      boardId,
+      'list:updated',
+      publicUpdatedList
+    )
 
     res.json({ list: publicList(updatedList) })
   })
@@ -257,61 +292,87 @@ export function createListsRouter({ database, requireAuth }) {
 
   // 6. DELETE LIST
   router.delete('/:listId', member, async (req, res) => {
-    const boardId = req.board._id
-    const listId = parseObjectId(req.params.listId, listNotFound())
+    const deleted = await boardWrite(req, async () => {
+      const boardId = req.board._id
+      const listId = parseObjectId(req.params.listId, listNotFound())
 
-    const existingList = await List.exists({ _id: listId, boardId })
+      const existingList = await List.exists({ _id: listId, boardId })
 
-    if (!existingList) {
-      throw listNotFound()
-    }
+      if (!existingList) {
+        throw listNotFound()
+      }
 
-    const targetListId = req.query.moveCardsTo
+      const targetListId = req.query.moveCardsTo
 
-    if (targetListId === undefined) { //user didn't choose another list
-      const hasCards = await Card.exists({ boardId, listId })
+      if (targetListId === undefined) { //user didn't choose another list
+        const hasCards = await Card.exists({ boardId, listId })
 
-      if (hasCards) {
-        throw new ApiError(
-          409,
-          'LIST_NOT_EMPTY',
-          'This list still has cards. Choose another list to move them to.'
+        if (hasCards) {
+          throw new ApiError(
+            409,
+            'LIST_NOT_EMPTY',
+            'This list still has cards. Choose another list to move them to.'
+          )
+        }
+      } else { //user chose another list
+        const targetId = parseObjectId(
+          targetListId,
+          invalidTarget('Choose another list on this board.')
         )
-      }
-    } else { //user chose another list
-      const targetId = parseObjectId(
-        targetListId,
-        invalidTarget('Choose another list on this board.')
-      )
 
-      if (targetId.equals(listId)) { //not the old one
-        throw invalidTarget('Choose a different list to move the cards to.')
-      }
+        if (targetId.equals(listId)) { //not the old one
+          throw invalidTarget('Choose a different list to move the cards to.')
+        }
 
-      //Make sure the destination list exists on this board
-      const targetList = await List.findOne({ _id: targetId, boardId })
-        .select('statusId')
-        .lean()
+        //Make sure the destination list exists on this board
+        const targetList = await List.findOne({ _id: targetId, boardId })
+          .select('statusId')
+          .lean()
 
-      if (!targetList) {
-        throw invalidTarget('Choose another list on this board.')
-      }
+        if (!targetList) {
+          throw invalidTarget('Choose another list on this board.')
+        }
 
-      // Move every card to the destination list AND update its status
-      await Card.updateMany(
-        { boardId, listId },
-        {
-          $set: {
-            listId: targetId,
-            statusId: targetList.statusId,
-            updatedAt: new Date()
+        if (req.board.workflowEnabled) {
+          const sources = await Card.distinct('statusId', { boardId, listId })
+          const target = String(targetList.statusId)
+          const rules = (req.board.workflowTransitions ?? []).map(normalizeTransition).filter(Boolean)
+          for (const source of sources.map(String)) {
+            if (source !== target && !rules.some(rule => rule.toStatusId === target &&
+              (rule.fromStatusIds.includes('any') || rule.fromStatusIds.includes(source)))) {
+              throw new ApiError(403, 'WORKFLOW_TRANSITION_NOT_ALLOWED', 'Workflow prevents this bulk move.')
+            }
           }
         }
-      )
-    }
 
-    // Delete the list only. Its status remains in the statuses collection.
-    await List.deleteOne({ _id: listId, boardId })
+        // Move every card to the destination list AND update its status
+        await Card.updateMany(
+          { boardId, listId },
+          {
+            $set: {
+              listId: targetId,
+              statusId: targetList.statusId,
+              listEnteredAt: new Date(),
+              updatedAt: new Date()
+            }
+          }
+        )
+      }
+
+      // Delete the list only. Its status remains in the statuses collection.
+      await List.deleteOne({ _id: listId, boardId })
+      return { boardId, listId, targetListId }
+    })
+
+    // Notify everyone viewing this board after the transaction commits.
+    realtimeOf(req)?.toBoard(
+      deleted.boardId,
+      'list:deleted',
+      {
+        listId: deleted.listId.toHexString(),
+        movedCardsTo: deleted.targetListId ?? null
+      }
+    )
 
     res.status(204).end()
   })

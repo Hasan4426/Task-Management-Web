@@ -1,5 +1,19 @@
 // Same job as lists.shared.js: things shared by the cards routes.
 
+import { ApiError } from '../../errors.js'
+
+export function eligible(card) {
+  return !card.parentId && ['task', 'story'].includes(card.type ?? 'task')
+}
+
+export function estimate(card, value) {
+  if (value == null) return null
+  if (!eligible(card) || ![0, 1, 2, 3, 5, 8, 13, 21].includes(value)) {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Choose a valid story point estimate for a task or story.')
+  }
+  return value
+}
+
 export const TYPES = ['task', 'story','bug', 'subtask']
 export const PRIORITIES = ['low', 'medium', 'high']
 
@@ -11,6 +25,7 @@ export function publicCard(card) {
     listId: card.listId.toHexString(),
     statusId: card.statusId?.toHexString() ?? null,
     key: card.key,
+    storyPoints: eligible(card) ? card.storyPoints ?? null : null,
     title: card.title,
     description: card.description ?? '',
     type: card.type ?? 'task',
@@ -22,5 +37,6 @@ export function publicCard(card) {
     labelIds: (card.labelIds ?? []).map(String),
     createdAt: card.createdAt ? card.createdAt.toISOString() : null,
     updatedAt: card.updatedAt ? card.updatedAt.toISOString() : null,
+    listEnteredAt: card.listEnteredAt? card.listEnteredAt.toISOString(): null, //by Malak
   }
 }

@@ -151,6 +151,24 @@ test('search rejects an empty or too long query, and needs sign-in', async () =>
   assert.equal((await request(app).get('/api/boards/search?q=a').expect(401)).body.error.code, 'UNAUTHENTICATED')
 })
 
+test('search finds cards on my boards, with their board and list, but not cards on other boards', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const stranger = await newUser('Stranger')
+  const todo = await database.statuses.findOne({ key: 'todo' })
+  const { body: { list } } = await owner.post(`/api/boards/${board.id}/lists`, { title: 'Doing', statusId: todo._id.toHexString() }).expect(201)
+  await owner.post(`/api/boards/${board.id}/cards`, { title: 'Quarterly Budget review', listId: list.id }).expect(201)
+
+  const { body } = await member.get('/api/boards/search?q=budget').expect(200)
+  assert.equal(body.cards.length, 1)
+  const [card] = body.cards
+  assert.equal(card.title, 'Quarterly Budget review')
+  assert.equal(card.listTitle, 'Doing')
+  assert.deepEqual([card.board.id, card.board.title, card.board.role], [board.id, 'Team board', 'member'])
+
+  // Someone who is not on the board finds nothing.
+  assert.deepEqual((await stranger.get('/api/boards/search?q=budget').expect(200)).body.cards, [])
+})
+
 // ---------- Real-time ----------
 
 test('socket connection requires a valid session and an allowed origin', async () => {
@@ -278,4 +296,29 @@ test('only the owner can resend, and only pending invitations of that board', as
   await outsider.post(`/api/invitations/${invitation.id}/decline`).expect(204)
   assert.equal((await owner.post(resend).expect(404)).body.error.code, 'INVITATION_NOT_FOUND')
   await owner.post(`/api/boards/${board.id}/invitations/not-an-id/resend`).expect(404)
+})
+
+test('removing a member also takes them off the cards they were assigned to, live', async () => {
+  const { owner, member, board } = await boardWithMember()
+  // A list needs a status: use the built-in "To Do".
+  const todo = await database.statuses.findOne({ key: 'todo' })
+  const { body: { list } } = await owner.post(`/api/boards/${board.id}/lists`, { title: 'Doing', statusId: todo._id.toHexString() }).expect(201)
+  const { body: { card } } = await owner.post(`/api/boards/${board.id}/cards`, {
+    title: 'Write the report', listId: list.id, assigneeId: [member.user.id, owner.user.id],
+  }).expect(201)
+  assert.deepEqual([...card.assigneeId].sort(), [member.user.id, owner.user.id].sort())
+
+  // The owner has the board open: the card should update without a reload.
+  const ownerSocket = await connect(owner.cookie)
+  await join(ownerSocket, board.id)
+  const updated = nextEvent(ownerSocket, 'card:updated')
+
+  await owner.delete(`/api/boards/${board.id}/members/${member.user.id}`).expect(204)
+
+  const { card: live } = await updated
+  assert.equal(live.id, card.id)
+  assert.deepEqual(live.assigneeId, [owner.user.id])
+
+  const { body: { cards } } = await owner.get(`/api/boards/${board.id}/cards`).expect(200)
+  assert.deepEqual(cards.find((c) => c.id === card.id).assigneeId, [owner.user.id])
 })

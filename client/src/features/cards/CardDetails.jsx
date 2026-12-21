@@ -1,3 +1,4 @@
+import Estimate from '../agile/Estimate.jsx'
 import { useCards } from './CardsContext.jsx'
 import CardComments from './CardComments.jsx'
 import AssigneeMenu from './AssigneeMenu.jsx'
@@ -67,6 +68,7 @@ export default function CardDetails({ card, statuses = [], onClose }) {
           </div>
 
           <div className="tm-modal__side">
+            <Estimate card={card} changeCard={changeCard} />
             <label>
               Status
               <select

@@ -55,6 +55,10 @@ a { color: inherit; }
 .board-search-result.active { background: #091e420f; }
 .board-search-thumb { width: 32px; height: 24px; border-radius: 3px; flex-shrink: 0; }
 .board-search-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.board-search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.board-search-where { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-search-thumb.card-thumb { width: 6px; height: 32px; }
+.board-search-results + .board-search-results { margin-top: 6px; }
 .avatar-button { border: 0; background: none; padding: 2px; border-radius: 50%; }
 
 .avatar {
@@ -1225,3 +1229,66 @@ button.role-select:hover { background: #091e4224; }
 .wf-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .wf-warning { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .wf-warning h2 { margin: 0; }
+
+
+/* Floating Buddy launcher */
+
+.buddy-launcher {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 1000;
+
+  width: 68px;
+  height: 68px;
+  padding: 0;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 50%;
+
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.95),
+    rgba(225, 235, 255, 0.9)
+  );
+
+  box-shadow:
+    0 8px 28px rgba(35, 65, 150, 0.22),
+    0 0 0 5px rgba(255, 255, 255, 0.12);
+
+  cursor: pointer;
+
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.buddy-launcher:hover {
+  transform: translateY(-4px) scale(1.06);
+
+  box-shadow:
+    0 12px 34px rgba(35, 65, 150, 0.3),
+    0 0 22px rgba(120, 150, 255, 0.35);
+}
+
+.buddy-launcher:active {
+  transform: scale(0.96);
+}
+
+.buddy-launcher:focus-visible {
+  outline: 3px solid #7898ff;
+  outline-offset: 4px;
+}
+
+@media (max-width: 600px) {
+  .buddy-launcher {
+    right: 18px;
+    bottom: 18px;
+    width: 60px;
+    height: 60px;
+  }
+}
