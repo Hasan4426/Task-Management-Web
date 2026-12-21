@@ -49,6 +49,7 @@ jobs:
         working-directory: server
     env:
       NODE_ENV: test
+      ONNXRUNTIME_NODE_INSTALL: skip
       TEST_MONGODB_URI: mongodb://127.0.0.1:27017
     services:
       mongodb:

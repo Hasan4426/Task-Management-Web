@@ -52,10 +52,12 @@ From this repository's root:
 
 ```bash
 cd server
-npm ci
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run setup:env
 npm run dev
 ```
+
+The install command skips optional GPU runtime downloads; the CPU runtime is included.
 
 `setup:env` creates a private `.env` with a random session secret. It never overwrites an existing file. `.env` is ignored by Git. Run these commands on your own machine.
 
@@ -148,13 +150,16 @@ Requires an authenticated board member (`X-Requested-With: XMLHttpRequest` and s
 The board assistant accepts questions and limited conversational history at
 `POST /api/boards/:boardId/chat`. See the [Buddy API contract](../docs/api/work-management.md#buddy-board-assistant).
 
-Buddy uses the local Xenova/all-MiniLM-L6-v2 embedding model to rank card
+Buddy uses the local Xenova/all-MiniLM-L6-v2 embedding model with pinned 8-bit weights
+and Transformers.js CPU inference to rank card
 chunks, obtains current board details from MongoDB, and sends relevant context
 to the configured Groq model. The embedding model loads lazily and may need to
 download on first use. On a small instance, monitor memory and startup latency
 during initial indexing and chat.
 
-Card creation and editing trigger background indexing. To index existing cards,
+Card creation and editing trigger background indexing. Existing embeddings from the
+previous runtime remain comparable because the model and vector dimensions are retained.
+A deliberate reindex refreshes all vectors with the current tokenizer. To index existing cards,
 run `npm run index:cards` from this directory against your selected development
 or test database. The indexer writes card chunks to MongoDB and removes orphaned
 chunks. Use the configured production database only for deliberate maintenance.

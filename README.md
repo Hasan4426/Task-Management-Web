@@ -52,11 +52,12 @@ Start MongoDB, then open two terminals from the repository root.
 
 ```bash
 cd server
-npm ci
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run setup:env
 npm run dev
 ```
 
+The install command skips optional GPU runtime downloads because Buddy uses CPU inference.
 The helper creates a local `.env` with a random session secret and preserves any
 existing file. Edit it to select your MongoDB URI and database. The API listens
 on port 3000. `http://localhost:3000/api/health` should return `{"status":"ok"}`.
