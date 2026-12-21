@@ -14,6 +14,7 @@ export function CardsProvider({ boardId, children }) {
   const [error, setError] = useState('')
   const [draggedId, setDraggedId] = useState(null) // card being dragged
   const [members, setmembers] = useState([]) //by Malak: stores board members
+  //const [Members, setMembers] = useState([])
   const [search, setSearch] = useState('') //by Malak: board card search text
   const [labels, setLabels] = useState([])
 
@@ -33,6 +34,7 @@ export function CardsProvider({ boardId, children }) {
       .catch((err) => { if (!cancelled) setError(err.message)})
     getAssignees(boardId).then((data)=>{if (cancelled) return 
       setmembers(data)
+      //setMembers(data)
       console.log('loading members for board', boardId)
       setError('')
     getLabels(boardId).then((data) => {
@@ -50,7 +52,8 @@ export function CardsProvider({ boardId, children }) {
     if (!boardId) return
     try {
       setCards(await getCards(boardId))
-      setMembers(await getAssignees(boardId)) //by Malak: refresh members
+      setmembers(await getAssignees(boardId))
+      //setMembers(await getAssignees(boardId)) //by Malak: refresh members
       setError('')
     } catch (err) {
       setError(err.message)
