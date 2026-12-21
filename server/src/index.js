@@ -68,12 +68,12 @@ async function start() {
     throw error
   }
 }
-start().catch((err) => {
-  console.error('FULL STARTUP ERROR:')
-  console.error(err.stack || err)
-  logFailure(err, 'startup_failed')
-})
-// start().catch((error) => {
-//   logFailure(console, 'startup_failed', error)
-//   process.exitCode = 1
+// start().catch((err) => {
+//   console.error('FULL STARTUP ERROR:')
+//   console.error(err.stack || err)
+//   logFailure(err, 'startup_failed')
 // })
+start().catch((error) => {
+  logFailure(console, 'startup_failed', error)
+  process.exitCode = 1
+})
