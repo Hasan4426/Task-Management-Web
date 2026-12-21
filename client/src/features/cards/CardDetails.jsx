@@ -8,9 +8,10 @@ import TypeIcon from './TypeIcon.jsx'
 
 export default function CardDetails({ card, statuses = [], onClose }) {
   const status = statuses.find((s) => s.id === card.statusId)
-  const { changeCard } = useCards()
+  const { changeCard, labels, addLabel } = useCards()
   const [title, setTitle] = useState(card.title)
   const [description, setDescription] = useState(card.description || '')
+  const [labelName, setLabelName] = useState('')
   if (card.dueDate< card.created ){
 
   }
@@ -20,34 +21,30 @@ export default function CardDetails({ card, statuses = [], onClose }) {
     return                      // your route refuses empty titles
   changeCard(card.id, { title, description })    // the same function everything else uses
   //onClose()
+ }
+ function toggleLabel(labelId) {
+  const currentLabels = card.labelIds || []
+
+  let newLabels
+
+  if (currentLabels.includes(labelId)) {
+    // Remove the label if it is already assigned
+    newLabels = currentLabels.filter((id) => id !== labelId)
+  } else {
+    // Add the label
+    newLabels = [...currentLabels, labelId]
+  }
+
+  changeCard(card.id, { labelIds: newLabels })
 }
-//   return (
 
-//     <div className="tm-modal" onClick={onClose}>
-//       <div className="tm-modal__box" onClick={(e) => e.stopPropagation()}>
-//         <button type="button" onClick={onClose}>✕</button>
+ async function handleCreateLabel() {
+  if (!labelName.trim()) return
 
-//         <p>{card.key}</p>
+  await addLabel(labelName.trim())
+  setLabelName('')
+ }
 
-//         <input value={title} onChange={(e) => setTitle(e.target.value)} />
-
-//         <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
-//             <button type="button" onClick={save}>Save</button>
-
-//         <p>Status: {status?.name}</p>
-
-//         <select value={card.priority || 'medium'} onChange={(e) => changeCard(card.id, { priority: e.target.value })}>
-//     {['low', 'medium', 'high'].map((p) => (<option key={p} value={p}>{p}</option> ))}
-//         </select>
-//         {/*<p>Priority: {card.priority ||"Medium"}</p>*/}
-//         <input type="date" value={card.dueDate ? card.dueDate.slice(0, 10) : ''}
-//   onChange={(e) => changeCard(card.id, { dueDate: e.target.value })}/>
-//   {/*<p>Due: {card.dueDate ? card.dueDate.slice(0, 10) : 'None'}</p> */}
-//         <AssigneeMenu card={card} />
-     
-//       </div>
-//     </div>
-//   )
   return (
     <div className="tm-modal" onClick={onClose}>
       <div className="tm-modal__box" onClick={(e) => e.stopPropagation()}>
@@ -116,6 +113,34 @@ export default function CardDetails({ card, statuses = [], onClose }) {
             <div>
               Assignee
               <AssigneeMenu card={card} />
+            </div>
+
+                 <div className="tm-label-section">
+                     <p>Labels</p>
+
+                    <div className="tm-label-list">
+                        {labels.map((label) => (
+                           <button key={label.id} type="button"
+                             className={`tm-label ${(card.labelIds || []).includes(label.id) ? 'selected' : ''}`}
+                             style={{ backgroundColor: label.color }}
+                            onClick={() => toggleLabel(label.id)}>
+                       {label.name}
+                      {(card.labelIds || []).includes(label.id) && ' ✓'}
+                     </button>))}
+             </div>
+
+                <div className="tm-label-create">
+                   <input
+                    type="text"
+                    placeholder="New label name"
+                    value={labelName}
+                   onChange={(e) => setLabelName(e.target.value)}
+                    />
+
+            <button type="button" onClick={handleCreateLabel} disabled={!labelName.trim()}>
+                 Add
+             </button>
+                </div>
             </div>
           </div>
         </div>

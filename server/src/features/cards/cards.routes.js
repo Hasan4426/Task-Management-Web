@@ -5,6 +5,7 @@ import { Board } from '../../models/Board.js'
 import { List } from '../../models/List.js'
 import { User } from '../../models/User.js'
 import { Comment } from '../../models/Comment.js'
+import { Label } from '../../models/Label.js'
 import { requireBoardMember} from '../../middleware/boardAccess.js'
 import { BoardMember } from '../../models/BoardMember.js'
 import { readJson, requireJson } from '../../middleware/json.js'
@@ -80,9 +81,20 @@ export function createCardsRouter({ requireAuth }) {
 
   }
 
+   const LABEL_COLORS = [
+  '#E57373',
+  '#64B5F6',
+  '#81C784',
+  '#BA68C8',
+  '#FFB74D',
+  '#4DB6AC',
+  '#F06292',
+  '#A1887F',
+]
+
   //get all cards in a board
   router.get('/', member, async (req, res) => {
-    const cards = await Card.find({boardId: req.board._id}).sort('createdAt')
+    const cards = await Card.find({boardId: req.board._id}).sort({ rank: 1, createdAt: 1 })
     res.status(200).json({ cards: cards.map(publicCard) })
   })
 
@@ -127,7 +139,10 @@ export function createCardsRouter({ requireAuth }) {
         return res.status(400).json({ message: "A subtask can't have subtasks" })
       }
     }
-
+   //rank
+   // rank: put the new card at the bottom of its list
+    const last = await Card.findOne({ boardId: board._id, listId: list._id }).sort({ rank: -1 }).select('rank').lean()
+    const rank = last ? last.rank + 1000 : 1000
     // Atomically take the next card number.
     const updated = await Board.findByIdAndUpdate(board._id,{ $inc: { cardCounter: 1 } },{ new: true })
 
@@ -145,7 +160,7 @@ export function createCardsRouter({ requireAuth }) {
       priority: req.body.priority || 'medium',
       dueDate: req.body.dueDate || null,
       parentId: parentCard ? parentCard._id : null,
-      rank: 0
+      rank: rank
     })
     realtimeOf(req)?.toBoard(board._id, 'card:created', { card: publicCard(card) })
     res.status(201).json({ card: publicCard(card) })
@@ -156,7 +171,7 @@ export function createCardsRouter({ requireAuth }) {
     const { cardId } = req.params
     const body = req.body
 
-    const editable = ['title','description','dueDate','priority','listId','statusId','rank','assigneeId','type']
+    const editable = ['title','description','dueDate','priority','listId','statusId','rank','assigneeId','type','labelIds']
 
     const updates = {}
 
@@ -167,6 +182,9 @@ export function createCardsRouter({ requireAuth }) {
     }
     if (updates.type !== undefined && !CARD_TYPES.includes(updates.type)) {
       return res.status(400).json({ message: 'Invalid card type' })
+    }
+    if (updates.rank !== undefined && !Number.isFinite(updates.rank)) {
+      return res.status(400).json({ message: 'Invalid rank' })
     }
      /* if (req.body.title !== undefined) updates.title = req.body.title;
     if (req.body.description !== undefined) updates.description = req.body.description;
@@ -260,7 +278,36 @@ export function createCardsRouter({ requireAuth }) {
         }
       }
     }
+    //labels
+    if (updates.labelIds !== undefined) {
 
+  if (!Array.isArray(updates.labelIds)) {
+    return res.status(400).json({
+      message: 'labelIds must be an array'
+    })
+  }
+
+  const uniqueIds = [...new Set(updates.labelIds.map(String))]
+
+  if (!uniqueIds.every((id) => /^[a-f\d]{24}$/i.test(id))) {
+    return res.status(400).json({
+      message: 'Invalid label ID'
+    })
+  }
+
+  const labels = await Label.find({
+    _id: { $in: uniqueIds },
+    boardId: req.board._id
+  }).select('_id')
+
+  if (labels.length !== uniqueIds.length) {
+    return res.status(400).json({
+      message: 'One or more labels do not belong to this board'
+    })
+  }
+
+  updates.labelIds = uniqueIds
+}
     const updatedCard = await Card.findOneAndUpdate(
       { _id: cardId, boardId: req.board._id },
       { $set: { ...updates, updatedAt: new Date() } },
@@ -325,7 +372,7 @@ router.get('/assignees', member, async (req, res) => {
     if(!card)
       return res.status(404).json({message:'Card not found'})
     // get comments and sort them
-    const comments = await Comment.find({cardId:card._id}).sort('-CreatedAt').populate('authorId', 'name email')
+    const comments = await Comment.find({cardId:card._id}).sort('-createdAt').populate('authorId', 'name email')
     res.status(200).json({ comments: comments.map(publicComment) })
 
   })
@@ -366,5 +413,41 @@ router.get('/assignees', member, async (req, res) => {
     realtimeOf(req)?.toBoard(req.board._id, 'comment:deleted', { cardId: req.params.cardId, commentId: req.params.commentId })
     res.status(200).json({ message: 'Comment deleted' })
   })
+
+
+
+
+
+  //labels 
+  // Get all labels belonging to this board
+router.get('/labels', member, async (req, res) => {
+  const labels = await Label.find({
+    boardId: req.board._id,
+  }).sort({ createdAt: 1 })
+
+  res.json({labels: labels.map((label) => ({id: label._id.toString(),name: label.name,color: label.color,})),
+  })
+})
+
+// Create a label
+router.post('/labels', member, requireJson, readJson, async (req, res) => {
+  const name = req.body.name?.trim()
+
+  if (!name) {
+    return res.status(400).json({ error: 'Label name is required' })
+  }
+
+  const color =
+    LABEL_COLORS[Math.floor(Math.random() * LABEL_COLORS.length)]
+
+  const label = await Label.create({
+    boardId: req.board._id,
+    name,
+    color,
+  })
+
+  res.status(201).json({label: {id: label._id.toString(),name: label.name,color: label.color,},
+  })
+})
   return router
 }

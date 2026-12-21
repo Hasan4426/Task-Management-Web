@@ -6,6 +6,7 @@ import CardDetails from './CardDetails.jsx'
 import AssigneeAvatars from './AssigneeAvatars.jsx'
 import TypeIcon from './TypeIcon.jsx'
 
+
 // Set to false if the team's lists already use drag and drop (see the note in the message).
 const DRAG_ENABLED = true //constraint since doesnt need to changewhile component is running
 
@@ -20,8 +21,8 @@ const formatDate = (iso) =>
     timeZone: 'UTC',
   })
 
-export default function CardItem({ card, statuses = [] }) {
-  const { changeCard, removeCard, draggedId, setDraggedId } = useCards()
+export default function CardItem({ card, statuses = [] ,dropMark}) {
+  const { changeCard, removeCard, draggedId, setDraggedId,labels } = useCards()
 
   const [statusOpen, setStatusOpen] = useState(false)//states droup down 
   const [priorityOpen, setPriorityOpen] = useState(false)//priority drop down
@@ -88,19 +89,21 @@ export default function CardItem({ card, statuses = [] }) {
   return (
     <>
     <div 
-      className={`tm-card ${draggedId === card.id ? 'tm-card--dragging' : ''}`}
+      data-card-id={card.id}
+      /*className={`tm-card ${draggedId === card.id ? 'tm-card--dragging' : ''}`}*/
+      className={`tm-card ${draggedId === card.id ? 'tm-card--dragging' : ''} ${dropMark ? `tm-card--drop-${dropMark}` : ''}`}
       draggable={DRAG_ENABLED}
       onClick={(e) => { {/* pop up click if in button or very close dont produce pop up */}
       if (e.target.closest('button')) 
         return
       setShowDetails(true)}}
 
-      onDragStart={(e) => {
+      onDragStart={(e) => {// 1first thing card picked up
         e.dataTransfer.setData('text/plain', card.id) // Firefox needs this to start a drag
-        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.effectAllowed = 'move'//tell browser its a move
         setDraggedId(card.id)
       }}
-      onDragEnd={() => setDraggedId(null)}
+      onDragEnd={() => setDraggedId(null)}//6 clean up
     >
       <div className="tm-card__top">
         <p className="tm-card__title">{card.title}</p>
@@ -115,6 +118,13 @@ export default function CardItem({ card, statuses = [] }) {
           ✕
         </button>
       </div>
+          <div className="tm-card__labels">
+       {labels.filter((label) => (card.labelIds || []).includes(label.id)).map((label) => (
+      <span  key={label.id} className="tm-card__label" style={{ backgroundColor: label.color }}>
+        {label.name}
+      </span>
+    ))}
+     </div>
 
       <div className="tm-card__meta">
         <div className='tm-card__info'>

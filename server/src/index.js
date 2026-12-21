@@ -8,8 +8,12 @@ import { logFailure } from './errors.js'
 import { registerRoutes } from './routes.js'
 import { createRealtime } from './realtime.js'
 
+
+
+
 async function start() {
   let config
+  
   try {
     config = loadConfig()
   } catch (error) {
@@ -64,8 +68,12 @@ async function start() {
     throw error
   }
 }
-
-start().catch((error) => {
-  logFailure(console, 'startup_failed', error)
-  process.exitCode = 1
+start().catch((err) => {
+  console.error('FULL STARTUP ERROR:')
+  console.error(err.stack || err)
+  logFailure(err, 'startup_failed')
 })
+// start().catch((error) => {
+//   logFailure(console, 'startup_failed', error)
+//   process.exitCode = 1
+// })

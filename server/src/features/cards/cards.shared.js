@@ -19,6 +19,7 @@ export function publicCard(card) {
     parentId: card.parentId ? card.parentId.toHexString() : null,
     rank: card.rank ?? 0,
     assigneeId: (card.assigneeId ?? []).map(String),
+    labelIds: (card.labelIds ?? []).map(String),
     createdAt: card.createdAt ? card.createdAt.toISOString() : null,
     updatedAt: card.updatedAt ? card.updatedAt.toISOString() : null,
   }

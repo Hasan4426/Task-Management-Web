@@ -30,3 +30,16 @@ export async function deleteCard(boardId, cardId) {
     method: 'DELETE',
   })
 }
+//labels
+export async function getLabels(boardId) {
+  const data = await apiRequest(`/api/boards/${boardId}/cards/labels`)
+  return data.labels
+}
+
+export async function createLabel(boardId, name) {
+  const data = await apiRequest(`/api/boards/${boardId}/cards/labels`, {
+    method: 'POST',
+    body: { name },
+  })
+  return data.label
+}

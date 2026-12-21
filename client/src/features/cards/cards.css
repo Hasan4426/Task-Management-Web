@@ -566,3 +566,57 @@
   font-size: 13px;
   color: #b42318;
 }
+
+/* Labels displayed on cards */
+.tm-card__labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.tm-card__label {
+  padding: 3px 9px;
+  border-radius: 12px;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Labels inside card details */
+.tm-label-section {
+  margin-top: 16px;
+}
+
+.tm-label-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 8px 0;
+}
+
+.tm-label {
+  border: none;
+  border-radius: 12px;
+  padding: 6px 10px;
+  color: white;
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.tm-label.selected {
+  opacity: 1;
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.tm-label-create {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tm-label-create input {
+  min-width: 0;
+  flex: 1;
+}

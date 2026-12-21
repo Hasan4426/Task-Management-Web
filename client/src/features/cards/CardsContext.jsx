@@ -1,5 +1,6 @@
 import { createContext, use, useContext, useEffect, useState } from 'react'
-import { createCard, deleteCard, getAssignees, getCards, updateCard } from './cardsApi.js'
+import { createCard, deleteCard, getAssignees, getCards, updateCard,getLabels,createLabel } from './cardsApi.js'
+import { rankFor } from './CardRank.js'
 import { useRealtime } from '../../api/realtime.js'
 // This file is what App.jsx's card state and handlers were in your original project.
 // It lives in a "context" so ANY component under <CardsProvider> can read the cards
@@ -12,11 +13,13 @@ export function CardsProvider({ boardId, children }) {
   const [error, setError] = useState('')
   const [draggedId, setDraggedId] = useState(null) // card being dragged
   const [members,setmembers]=useState([])
+  const [labels, setLabels] = useState([])
 
   // load the board's cards every time the board changes
   useEffect(() => { //first time rendering also
     setCards([])//clear left cards from previous board
     setmembers([])
+    setLabels([])
     if (!boardId) return
     let cancelled = false // to prevent the old board request to overwrite the current board request
     getCards(boardId).then((data) => {if (cancelled) return //return if old request
@@ -27,6 +30,9 @@ export function CardsProvider({ boardId, children }) {
       setmembers(data)
       console.log('loading members for board', boardId)
       setError('')
+    getLabels(boardId).then((data) => {
+    if (!cancelled) setLabels(data)})
+    .catch((err) => {if (!cancelled) setError(err.message)})
       
     }).catch((err) => { if (!cancelled) setError(err.message)})  
     return () => { //happens when boardid changes (switch) or component is removed
@@ -65,8 +71,8 @@ export function CardsProvider({ boardId, children }) {
   },
   { boardId, enabled: Boolean(boardId) }
 )
-  const cardsInList = (listId) => cards.filter((c) => c.listId === listId)
-
+  //const cardsInList = (listId) => cards.filter((c) => c.listId === listId)
+const cardsInList = (listId) =>cards.filter((c) => c.listId === listId).sort((a, b) => a.rank - b.rank)
   // your handleAddCard
   const addCard = async (title, listId) => {
     if (!title.trim() || !listId) return false
@@ -82,7 +88,7 @@ export function CardsProvider({ boardId, children }) {
   }
 
   // your handleMoveCard: the screen changes first, and is undone if the server refuses
-  const changeCard = async (cardId, updates) => {
+  const changeCard = async (cardId, updates) => {//5 
     const before = cards
     setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, ...updates } : c))) //if card is the card we want to update keep a copy and and change the fields that are to be updated
     try {
@@ -107,13 +113,27 @@ export function CardsProvider({ boardId, children }) {
   }
 
   // dropping the dragged card on a list moves it there
-  const dropOn = (listId,rank) => {//look ento it 
+  const dropOn = (listId,slot) => {//look ento it  no.4
     const card = cards.find((c) => c.id === draggedId)//find the dragged card
     setDraggedId(null) // remove draggaed id since dropped
-    if (card && card.listId !== listId) //if card exists and isnt in the same list it is being dropped on
-      changeCard(card.id, { listId })//update the list
-  }
+    // if (card && card.listId !== listId) //if card exists and isnt in the same list it is being dropped on
+    //   changeCard(card.id, { listId })//update the list
+    const column = cardsInList(listId)
 
+    if (card.listId === listId && column.findIndex((c) => c.id === card.id) === slot)//if card in same list and on the same spot it already was dont do anything
+       return
+
+    const others = column.filter((c) => c.id !== card.id)
+    changeCard(card.id, { listId, rank: rankFor(others, slot) })//5
+  }
+  //labels
+  const addLabel=async(name)=> {
+  const label = await createLabel(boardId, name)
+
+  setLabels((current) => [...current, label])
+
+  return label
+}
   const value = {//shared by everyone with context
     cards,
     boardId, //new
@@ -123,6 +143,9 @@ export function CardsProvider({ boardId, children }) {
     cardsInList,
     addCard,
     members,
+    //labels
+    labels,
+    addLabel,
     changeCard,
     removeCard,
     draggedId,

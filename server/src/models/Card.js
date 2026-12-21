@@ -9,15 +9,15 @@ const cardSchema = new mongoose.Schema(
     boardId: { type: ObjectId, required: true },
     listId: { type: ObjectId, required: true },
     statusId: ObjectId,
-    type: {
-    type: String, enum: ['task', 'story', 'subtask','bug'],default: 'task'},
+    type: {type: String, enum: ['task', 'story', 'subtask','bug'],default: 'task'},
+    labelIds: [{type: ObjectId,ref: 'Label'}],
     priority: {type: String, enum: ['low', 'medium', 'high'],default: 'medium'},
     dueDate: { type: Date, default: null },
     parentId: { type: ObjectId, default: null },
     rank: { type: Number, default: 0 },
     assigneeId: [ObjectId],
   },
-  { collection: 'cards', versionKey: false },
-  { timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } }
+ 
+  {collection: 'cards',timestamps: true}//use cards collection
 )
 export const Card = mongoose.model('Card', cardSchema)
