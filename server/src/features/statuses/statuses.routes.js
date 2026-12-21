@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { ObjectId } from 'mongodb'
+import { List } from '../../models/List.js'
 import { Status } from '../../models/Status.js'
 import { ApiError } from '../../errors.js'
 import { requireBoardMember } from '../../middleware/boardAccess.js'
@@ -17,6 +18,17 @@ function publicStatus(status) {
   }
 }
 
+async function availableStatusFilter(boardId, userId) {
+  const boardStatusIds = await List.distinct('statusId', { boardId, statusId: { $ne: null } })
+  return {
+    $or: [
+      { scope: 'system' },
+      { scope: 'user', userId },
+      { scope: 'user', _id: { $in: boardStatusIds } },
+    ],
+  }
+}
+
 export function createStatusesRouter({ database, requireAuth }) {
   const router = Router({ mergeParams: true })
 
@@ -25,13 +37,8 @@ export function createStatusesRouter({ database, requireAuth }) {
   // GET ALL AVAILABLE STATUSES
   router.get('/', member, async (req, res) => {
     const userId = new ObjectId(req.user.id)
-
-    const foundStatuses = await Status.find({
-      $or: [
-        { scope: 'system' },
-        { scope: 'user', userId },
-      ],
-    }).sort({ name: 1 }).lean()
+    const filter = await availableStatusFilter(req.board._id, userId)
+    const foundStatuses = await Status.find(filter).sort({ name: 1 }).lean()
 
     res.json({
       statuses: foundStatuses.map(publicStatus),
@@ -40,11 +47,11 @@ export function createStatusesRouter({ database, requireAuth }) {
 
   // CREATE CUSTOM STATUS
   router.post('/', member, requireJson, readJson, async (req, res) => {
-    const name = typeof req.body.name === 'string'
+    const name = typeof req.body?.name === 'string'
       ? req.body.name.trim()
       : ''
 
-    const category = req.body.category
+    const category = req.body?.category
 
     if (
       !name ||
@@ -68,14 +75,10 @@ export function createStatusesRouter({ database, requireAuth }) {
     const userId = new ObjectId(req.user.id)
     const normalizedName = name.toLowerCase()
 
-    // Prevent duplicate names among system statuses
-    // and this user's custom statuses.
+    // Match the names the caller can currently see on this board.
     const existingStatus = await Status.findOne({
       normalizedName,
-      $or: [
-        { scope: 'system' },
-        { scope: 'user', userId },
-      ],
+      ...await availableStatusFilter(req.board._id, userId),
     })
 
     if (existingStatus) {

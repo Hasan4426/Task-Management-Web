@@ -43,6 +43,10 @@ function readText(value, message) {
   return text
 }
 
+function publicLabel(label) {
+  return { id: label._id.toString(), name: label.name, color: label.color }
+}
+
 function scheduleCardReindex(cardId) {
   if (process.env.NODE_ENV === 'test') return
   void reindexCard(cardId).catch((error) => {
@@ -495,8 +499,7 @@ router.get('/labels', member, async (req, res) => {
     boardId: req.board._id,
   }).sort({ createdAt: 1 })
 
-  res.json({labels: labels.map((label) => ({id: label._id.toString(),name: label.name,color: label.color,})),
-  })
+  res.json({ labels: labels.map(publicLabel) })
 })
 
 // Create a label
@@ -512,8 +515,9 @@ router.post('/labels', member, requireJson, readJson, async (req, res) => {
     color,
   })
 
-  res.status(201).json({label: {id: label._id.toString(),name: label.name,color: label.color,},
-  })
+  const payload = { label: publicLabel(label) }
+  realtimeOf(req)?.toBoard(req.board._id, 'label:created', payload)
+  res.status(201).json(payload)
 })
   return router
 }

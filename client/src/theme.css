@@ -603,9 +603,10 @@ button.role-select:hover { background: var(--t-hover); }
 .wf-text-trans-item:hover, .wf-text-trans-item.selected { background: hsl(var(--ah) calc(var(--as) * 45%) 24%); }
 .wf-tabs button.active, .wf-collapsible-head b { color: hsl(var(--ah) calc(var(--as) * 95%) 82%); }
 .wf-dialog { background: hsl(var(--ah) calc(var(--as) * 50%) 17%); }
-.wf-dialog--light { background: #fff; color: var(--t-text); }
+.wf-dialog--light { background: var(--t-pop); color: var(--t-text); }
 .wf-dialog--light h2 { color: var(--t-text); }
 .wf-btn--light { background: var(--t-primary-soft); color: var(--t-text); }
+.wf-btn--light:hover:not(:disabled) { background: var(--t-hover); }
 .wf-check--light { color: var(--t-text); }
 .wf-hint--light { color: var(--t-subtle); }
 
@@ -689,7 +690,7 @@ button.role-select:hover { background: var(--t-hover); }
 .tm-summary__note, .tm-summary__muted { color: var(--t-subtle); }
 .tm-summary__label { color: var(--t-primary); }
 .tm-summary__text { color: var(--t-text); }
-.tm-summary__stale { color: var(--p-med-fg, #8a5a00); }
+.tm-summary__stale { color: var(--p-medium-fg, #8a5a00); }
 .tm-summary__error { color: var(--p-high-fg, #b42318); }
 
 /* Agile sprint planning and reports dialog (matches light/dark theme and board accent) */

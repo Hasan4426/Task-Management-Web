@@ -1,4 +1,4 @@
-import { createContext, use, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { createCard, deleteCard, getAssignees, getCards, updateCard,getLabels,createLabel } from './cardsApi.js'
 import { rankFor } from './CardRank.js'
 import { useRealtime } from '../../api/realtime.js'
@@ -13,48 +13,57 @@ export function CardsProvider({ boardId, children }) {
   const [cards, setCards] = useState([])
   const [error, setError] = useState('')
   const [draggedId, setDraggedId] = useState(null) // card being dragged
-  const [members, setmembers] = useState([]) //by Malak: stores board members
-  //const [Members, setMembers] = useState([])
+  const [members, setMembers] = useState([])
+  const [membersVersion, setMembersVersion] = useState(0)
+  const [selectedCardId, setSelectedCardId] = useState(null)
   const [search, setSearch] = useState('') //by Malak: board card search text
   const [labels, setLabels] = useState([])
 
-  // load the board's cards every time the board changes
-  useEffect(() => { //first time rendering also
-    setCards([])//clear left cards from previous board
-    //setMembers([]) //by Malak: clear members from previous board
-    setmembers([])
-    setSearch('') //by Malak: clear search when the board changes
+  // A creation event may arrive before the same label's REST response.
+  const mergeLabels = (incoming) => {
+    setLabels((current) => [...new Map([...current, ...incoming].map((label) => [label.id, label])).values()])
+  }
+
+  // Reset and load the active board's cards and labels independently.
+  useEffect(() => {
+    setCards([])
+    setMembers([])
+    setSearch('')
     setLabels([])
+    setSelectedCardId(null)
+    setError('')
     if (!boardId) return
-    let cancelled = false // to prevent the old board request to overwrite the current board request
+    let cancelled = false
 
-    getCards(boardId).then((data) => {if (cancelled) return //return if old request
-      setCards(data)   //saves the cards in react state
-      setError('')})//clears previous error
-      .catch((err) => { if (!cancelled) setError(err.message)})
-    getAssignees(boardId).then((data)=>{if (cancelled) return 
-      setmembers(data)
-      //setMembers(data)
-      console.log('loading members for board', boardId)
-      setError('')
+    getCards(boardId).then((data) => {
+      if (!cancelled) setCards(data)
+    }).catch((err) => { if (!cancelled) setError(err.message) })
     getLabels(boardId).then((data) => {
-    if (!cancelled) setLabels(data)})
-    .catch((err) => {if (!cancelled) setError(err.message)})
-      
-    }).catch((err) => { if (!cancelled) setError(err.message)})  
-    return () => { //happens when boardid changes (switch) or component is removed
-      cancelled = true}
-  }, [boardId])//dependinces
+      if (!cancelled) mergeLabels(data)
+    }).catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [boardId])
 
-  // Load again. Call this after deleting a list: the backend moves that list's cards
-  // to another list, so the cards in memory are out of date.
+  // Ignore results from older membership requests after a subsequent event or board change.
+  useEffect(() => {
+    if (!boardId) return
+    let cancelled = false
+    getAssignees(boardId).then((data) => {
+      if (!cancelled) setMembers(data)
+    }).catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [boardId, membersVersion])
+
+  // Load again after a list deletion or a lost realtime connection.
   const reload = async () => {
     if (!boardId) return
+    setMembersVersion((version) => version + 1)
+    setError('')
     try {
-      setCards(await getCards(boardId))
-      setmembers(await getAssignees(boardId))
-      //setMembers(await getAssignees(boardId)) //by Malak: refresh members
-      setError('')
+      await Promise.all([
+        getCards(boardId).then(setCards),
+        getLabels(boardId).then(mergeLabels),
+      ])
     } catch (err) {
       setError(err.message)
     }
@@ -77,6 +86,8 @@ export function CardsProvider({ boardId, children }) {
         }
       },
 
+      'members:changed': () => setMembersVersion((version) => version + 1),
+      'label:created': ({ label }) => mergeLabels([label]),
       onReconnect: () => reload(),
     },
     { boardId, enabled: Boolean(boardId) }
@@ -127,6 +138,7 @@ const cardsInList = (listId) =>cards.filter((c) => c.listId === listId).sort((a,
   const dropOn = (listId,slot) => {//look ento it  no.4
     const card = cards.find((c) => c.id === draggedId)//find the dragged card
     setDraggedId(null) // remove draggaed id since dropped
+    if (!card) return
     // if (card && card.listId !== listId) //if card exists and isnt in the same list it is being dropped on
     //   changeCard(card.id, { listId })//update the list
     const column = cardsInList(listId)
@@ -141,7 +153,7 @@ const cardsInList = (listId) =>cards.filter((c) => c.listId === listId).sort((a,
   const addLabel=async(name)=> {
   const label = await createLabel(boardId, name)
 
-  setLabels((current) => [...current, label])
+  mergeLabels([label])
 
   return label
 }
@@ -153,7 +165,8 @@ const cardsInList = (listId) =>cards.filter((c) => c.listId === listId).sort((a,
     reload,
     cardsInList,
     addCard,
-    members, //by Malak
+    members,
+    selectedCardId, setSelectedCardId,
     search, setSearch, //by Malak
     //labels
     labels,

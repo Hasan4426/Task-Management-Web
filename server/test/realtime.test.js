@@ -215,6 +215,26 @@ test('renaming a board reaches other members live, but not outsiders', async () 
   await ignored
 })
 
+test('creating a label sends its metadata to other members of the board only', async () => {
+  const { owner, member, board } = await boardWithMember()
+  const memberSocket = await connect(member.cookie)
+  assert.deepEqual(await join(memberSocket, board.id), { ok: true })
+  const strangerSocket = await connect((await newUser('Stranger')).cookie)
+  assert.deepEqual(await join(strangerSocket, board.id), { ok: false })
+
+  const path = `/api/boards/${board.id}/cards/labels`
+  const received = nextEvent(memberSocket, 'label:created')
+  const ignored = noEvent(strangerSocket, 'label:created')
+  const { body } = await owner.post(path, { name: 'Live label' }).expect(201)
+
+  assert.deepEqual(await received, body)
+  assert.equal(body.label.name, 'Live label')
+  assert.match(body.label.id, /^[a-f0-9]{24}$/)
+  assert.match(body.label.color, /^#[a-f0-9]{6}$/i)
+  assert.deepEqual((await member.get(path).expect(200)).body.labels, [body.label])
+  await ignored
+})
+
 test('accepting an invitation updates the member list and the invitee dashboard live', async () => {
   const owner = await newUser('Owner')
   const invitee = await newUser('Invitee')

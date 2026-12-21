@@ -431,7 +431,7 @@ export default function BoardPage({ boardId }) {
         </div>
       </div>
 
-    <CardsProvider boardId={board.id}>
+    <CardsProvider key={board.id} boardId={board.id}>
       <BoardCardSearch /> {/* by Malak */}
       <div className="board-canvas" ref={boardCanvasRef}>
         <BoardLists

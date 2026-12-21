@@ -2,7 +2,6 @@
 import { useState, useEffect, useRef } from 'react'
 import './cards.css'
 import { useCards } from './CardsContext.jsx'
-import CardDetails from './CardDetails.jsx'
 import AssigneeAvatars from './AssigneeAvatars.jsx'
 import TypeIcon from './TypeIcon.jsx'
 
@@ -43,11 +42,10 @@ const formatDate = (iso) =>
 
 
 export default function CardItem({ card, statuses = [] ,dropMark}) {
-  const { changeCard, removeCard, draggedId, setDraggedId,labels } = useCards()
+  const { changeCard, removeCard, draggedId, setDraggedId, labels, setSelectedCardId } = useCards()
 
   const [statusOpen, setStatusOpen] = useState(false)//states droup down 
   const [priorityOpen, setPriorityOpen] = useState(false)//priority drop down
-  const [showDetails, setShowDetails] = useState(false)//pop up
 
   const statusMenuRef = useRef(null) //reference to the status menu html object
   const priorityMenuRef = useRef(null)//reference to the prioty menu object
@@ -116,7 +114,6 @@ export default function CardItem({ card, statuses = [] ,dropMark}) {
   }
 
   return (
-    <>
     <div 
       data-card-id={card.id}
       /*className={`tm-card ${draggedId === card.id ? 'tm-card--dragging' : ''}`}*/
@@ -125,7 +122,7 @@ export default function CardItem({ card, statuses = [] ,dropMark}) {
       onClick={(e) => { {/* pop up click if in button or very close dont produce pop up */}
       if (e.target.closest('button')) 
         return
-      setShowDetails(true)}}
+      setSelectedCardId(card.id)}}
 
       onDragStart={(e) => {// 1first thing card picked up
         e.dataTransfer.setData('text/plain', card.id) // Firefox needs this to start a drag
@@ -135,7 +132,7 @@ export default function CardItem({ card, statuses = [] ,dropMark}) {
       onDragEnd={() => setDraggedId(null)}//6 clean up
     >
       <div className="tm-card__top">
-        <p className="tm-card__title">{card.title}</p>
+        <button type="button" className="tm-card__title" onClick={() => setSelectedCardId(card.id)}>{card.title}</button>
 
         <button
           className="tm-card__delete"
@@ -263,13 +260,5 @@ export default function CardItem({ card, statuses = [] ,dropMark}) {
           </div>
       </div>
     </div>
-    {showDetails && (
-      <CardDetails
-        card={card}
-        statuses={statuses}
-        onClose={() => setShowDetails(false)}
-      />
-    )}
-    </>
   )
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRealtime } from '../../api/realtime.js'
 import ChatPanel from '../rag/ChatPanel'
 
@@ -15,6 +15,11 @@ import {
 } from './listsApi.js'
 
 import { useCards } from '../cards/CardsContext.jsx'
+import CardDetails from '../cards/CardDetails.jsx'
+
+function statusCatalogKey(boardId, lists) {
+  return `${boardId}:${[...new Set(lists.map((list) => list.statusId))].sort().join(',')}`
+}
 
 export default function BoardLists({
   boardId,
@@ -24,7 +29,9 @@ export default function BoardLists({
   boardName,
   onCloseChat,
 }) {
-  const { error: cardsError, clearError } = useCards()
+  const { cards, error: cardsError, clearError, selectedCardId, setSelectedCardId } = useCards()
+  const catalogKey = useRef(null)
+  const closeCard = useCallback(() => setSelectedCardId(null), [setSelectedCardId])
 
   const [state, setState] = useState({
     status: 'loading',
@@ -45,11 +52,12 @@ export default function BoardLists({
     }))
 
     try {
-      const [{ lists }, { statuses }] = await Promise.all([
-        listLists(boardId, signal),
-        getStatuses(boardId, signal),
-      ])
+      // Read the status catalog after the lists so a newly shared status is included.
+      const { lists } = await listLists(boardId, signal)
+      const { statuses } = await getStatuses(boardId, signal)
 
+      if (signal?.aborted) return
+      catalogKey.current = statusCatalogKey(boardId, lists)
       setState({
         status: 'ready',
         lists,
@@ -73,6 +81,23 @@ export default function BoardLists({
 
     return () => controller.abort()
   }, [load])
+
+  const currentCatalogKey = statusCatalogKey(boardId, state.lists)
+  // A shared status can appear or disappear when the set of list statuses changes.
+  useEffect(() => {
+    if (state.status !== 'ready' || catalogKey.current === currentCatalogKey) return
+    const controller = new AbortController()
+    getStatuses(boardId, controller.signal).then(({ statuses }) => {
+      if (controller.signal.aborted) return
+      catalogKey.current = currentCatalogKey
+      setState((previous) => ({ ...previous, statuses }))
+    }).catch((failure) => {
+      if (!controller.signal.aborted) {
+        setState((previous) => ({ ...previous, status: 'error', error: failure.message }))
+      }
+    })
+    return () => controller.abort()
+  }, [boardId, currentCatalogKey, state.status])
 
   // Listen for real-time changes made by other board members.
   useRealtime(
@@ -144,12 +169,25 @@ export default function BoardLists({
     (status) => usedStatusIds.has(status.id)
   )
 
+  const selectedCard = cards.find((card) => card.id === selectedCardId)
+  const cardDialog = selectedCard ? (
+    <CardDetails key={selectedCard.id} card={selectedCard} statuses={boardStatuses} onClose={closeCard} />
+  ) : null
+
+  function openSourceCard(cardId) {
+    if (!cards.some((card) => card.id === cardId)) return false
+    setSelectedCardId(cardId)
+    return true
+  }
+
   // Render ChatPanel for the current board.
   const chatPanel = chatOpen ? (
     <ChatPanel
+      key={`buddy:${boardId}`}
       boardId={boardId}
       boardName={boardName}
       onClose={onCloseChat}
+      onOpenCard={openSourceCard}
     />
   ) : null
 
@@ -352,6 +390,7 @@ export default function BoardLists({
         </p>
 
         {chatPanel}
+        {cardDialog}
       </>
     )
   }
@@ -371,13 +410,14 @@ export default function BoardLists({
         </div>
 
         {chatPanel}
+        {cardDialog}
       </>
     )
   }
 
   return (
     <>
-      {cardsError && (
+      {cardsError && !selectedCard && (
         <div role="alert" className="list-notice">
           {cardsError}{' '}
           <button className="link-button" onClick={clearError}>
@@ -445,6 +485,7 @@ export default function BoardLists({
       )}
 
       {chatPanel}
+      {cardDialog}
     </>
   )
 }

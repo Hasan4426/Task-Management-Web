@@ -1,101 +1,163 @@
 # Task Management Web
 
-Team task management project for Web Development Fall 26.
+A collaborative task management application for Web Development Fall 26. The React
+client and Node.js API organize work on shared Kanban boards, with Jira-inspired
+workflow and Agile reporting features.
 
-## Project structure
+## Implemented features
+
+- Password registration and sign-in, persistent sessions, optional Google sign-in
+  and account linking, and profile name, photo, and password updates.
+- Private boards, personal stars, archive/restore, templates, activity history,
+  invitations, and owner-managed membership.
+- Ordered lists, built-in and custom statuses, configurable workflow transitions,
+  and column limits.
+- Task, story, bug and subtask cards with ranked drag-and-drop movement, assignees,
+  labels, priority, due dates, descriptions, and comments.
+- Global board/card search and in-board card filtering.
+- Socket.IO live updates and access revocation when a member is removed.
+- Groq-powered comment summaries and Buddy, a board assistant that retrieves
+  relevant card details using locally generated embeddings.
+- Story points, sprint planning, immutable completed sprint reports, burndown and
+  velocity.
+- Responsive board and account interfaces, light/dark themes, notifications,
+  member sharing dialogs and board navigation.
+
+## Project layout
 
 ```text
-.github/workflows/   Automated backend tests
-client/
-  src/
-    features/       Working auth UI; boards and cards placeholders
-    components/     Shared UI components (placeholder)
-    api/            Shared credentialed HTTP client
-  package.json
-  package-lock.json
-server/
-  src/
-    features/
-      auth/         Working authentication routes and password/user helpers
-      boards/       Future board feature (placeholder)
-      cards/        Future card/list feature (placeholder)
-    middleware/     Shared authentication middleware
-    config.js
-    database.js
-    errors.js
-    app.js
-    index.js
-  test/             MongoDB integration tests
-  scripts/          Local environment setup
-  .env.example
-  package.json
-  package-lock.json
+client/                    React + Vite frontend
+  src/api/                 Credentialed HTTP and realtime clients
+  src/features/            Auth, boards, lists, cards, Buddy and Agile reporting
+server/                    Express API and Socket.IO server
+  src/features/            Feature routers and business logic
+  src/models/              Mongoose collections
+  src/rag/                 Buddy indexing, embeddings, retrieval and prompts
+  src/middleware/          Authentication and board authorization
+  test/                    MongoDB integration and API tests
+docs/                      API contracts, schemas and team contributions
+.github/workflows/         Application CI
+render.yaml                Render service configuration
 ```
 
-The frontend and backend share this repository and can be deployed independently.
+## Local setup
 
-## Development approach
+Install Node.js 26 (the production and CI version is 26.14.0), npm and MongoDB.
+A standalone local MongoDB supports ordinary board features. Use a MongoDB
+replica set or Atlas to run sprint transactions and their integration tests.
 
-Subteams own complete features. Agree on shared database models and API contracts,
-then build backend and frontend in parallel and connect each feature early.
-Ahmed owns the authentication backend; Hasan owns its frontend.
+Start MongoDB, then open two terminals from the repository root.
 
-## Core scope
+**Backend**
 
-- Accounts and profiles
-- Private boards and owner-managed membership
-- Lists and cards
-- Card movement and reordering
-- Assignments, due dates, and labels
-- Comments and search
-- Real-time board updates
-- AI summaries of card comment threads
+```bash
+cd server
+npm ci
+npm run setup:env
+npm run dev
+```
 
-Optional Jira extensions include issue types, backlog and sprints, and workflow rules.
+The helper creates a local `.env` with a random session secret and preserves any
+existing file. Edit it to select your MongoDB URI and database. The API listens
+on port 3000. `http://localhost:3000/api/health` should return `{"status":"ok"}`.
 
-## Status
+**Frontend**
 
-The authentication backend is implemented in `server/`. See its
-[setup, API and run instructions](server/README.md).
+```bash
+cd client
+npm ci
+npm run dev
+```
 
-The React authentication frontend is implemented without styling. It connects to
-the backend for registration, login, session restoration and logout. See
-[frontend setup and checks](client/README.md). Profile editing and the other
-feature areas remain unimplemented; boards and cards folders are placeholders.
+Open `http://localhost:5173`. Set `VITE_API_BASE_URL` in `client/.env` only if
+using another API origin, and ensure the server's `ALLOWED_ORIGINS` contains the
+frontend's exact origin.
 
-## Automated checks
+Enable Google sign-in by configuring the web OAuth client and setting the same
+client ID in both apps (`GOOGLE_CLIENT_ID` on the server and
+`VITE_GOOGLE_CLIENT_ID` on the client). Follow the
+[frontend Google setup instructions](client/README.md#enable-sign-in-with-google).
 
-`.github/workflows/backend-ci.yml` runs the client tests, production build, and backend
-integration tests on Node.js 26. The backend job uses an isolated MongoDB 9.0.8
-service. Checks run on pushes to `develop`, `main`, and feature/fix branches, and on
-pull requests targeting `develop` or `main`.
+To enable Buddy and comment summaries, set `GROQ_API_KEY` in the **server**
+environment. Either Groq key variable enables both features. The summaries-specific
+key takes precedence for summaries and the general key takes precedence for Buddy
+if both are set. See the [server configuration](server/README.md#configuration).
+The Buddy embedding model is loaded on demand and may take time to initialize
+on the first request. Never place database or AI credentials in client variables
+or Git. To rebuild the card embedding index for a selected development/test
+database, run `npm run index:cards --prefix server` after configuring its environment.
+
+## Verification
+
+Run the checks from the repository root.
+
+```bash
+npm test --prefix client
+npm run build --prefix client
+npm test --prefix server
+```
+
+The server tests use dedicated temporary test databases, so run them only against
+a development/test MongoDB deployment. Set `TEST_MONGODB_URI` to an isolated
+replica set to exercise the transaction-specific sprint test. CI runs both test
+suites and the frontend production build for `develop`, `main`, feature/fix
+branches and pull requests targeting `develop` or `main`.
+
+### Manual integration checks
+
+1. Register or sign in, refresh, and verify the session and profile persist.
+2. Create a board, invite another registered account and accept its invitation.
+   Verify a third account cannot open the board or its private API resources.
+3. Open the board in two browsers. Create, drag and reorder cards, add labels,
+   change assignees, and verify the updates appear in both sessions.
+4. Add comments, generate a summary and ask Buddy about the board.
+5. Configure statuses and a workflow, then verify an invalid transition is rejected.
+   On replica-set MongoDB, estimate a task and exercise the sprint reports.
+6. Remove the member and verify the board closes in that session and subsequent
+   private requests fail. Verify archive/restore and owner-only actions.
 
 ## Deployment
 
-Render runs one web service that serves the React build, Express API, and Socket.IO.
-The [Render Blueprint](render.yaml) deploys `main` after its GitHub checks pass and
-uses `/api/health` for MongoDB readiness. Test features on `develop`, keep its
-database separate from the deployed database, and promote tested commits to `main`.
+Render serves the compiled React app, Express API and Socket.IO from one HTTPS
+origin. The [Render Blueprint](render.yaml) deploys `main` after GitHub checks pass
+and uses `/api/health` for MongoDB readiness.
 
-For the first deployment, create an Atlas Free cluster near the Render region
-(Frankfurt in the Blueprint) and give the app's Atlas database user `readWrite`
-on `webdev_demo`. Add the Render service's outbound IP ranges to Atlas's IP access
-list. Import the Blueprint from `main` and supply `MONGODB_URI` and
-`SESSION_SECRET` in Render. Generate the session secret with
-`openssl rand -hex 32`. Once the service and Atlas are connected, check the health
-endpoint, sign-in and session restoration, and live board updates in two browsers.
-[Render and Atlas setup](https://render.com/docs/connect-to-mongodb-atlas).
+Create a MongoDB Atlas cluster, grant the deployment user access to the selected
+database (the Blueprint uses `webdev_demo`), and allow the Render service's outbound
+addresses in Atlas. Supply `MONGODB_URI` and a random session secret to Render.
+Generate the latter with `openssl rand -hex 32`. Production uses secure session
+cookies behind the configured reverse proxy.
 
-The default allowed origin is the service's Render HTTPS URL. Set
-`ALLOWED_ORIGINS` explicitly when adding a custom domain. To enable Google sign-in,
-register the deployed HTTPS origin in Google Cloud and set the same web client ID
-as `VITE_GOOGLE_CLIENT_ID` for the build and `GOOGLE_CLIENT_ID` for the server.
+For AI, configure `GROQ_API_KEY` on Render. For Google sign-in, register the deployed
+HTTPS origin in Google Cloud and configure both client ID variables in Render
+before building the frontend. When using a custom domain, set `ALLOWED_ORIGINS`
+explicitly. The default Render origin is inferred from `RENDER_EXTERNAL_URL`.
 
-## Team workflow
+See [Render and Atlas setup](https://render.com/docs/connect-to-mongodb-atlas).
+After release, verify health, sign-in, Socket.IO and AI in the deployed app using
+non-sensitive test data.
 
-Use short feature branches and pull requests. Decide task assignments within the team.
-Create `feature/...` or `fix/...` branches from `develop`, open reviewed pull requests
-back into `develop`, and promote tested milestones to `main`. Branches represent work,
-not permanent per-person copies of the project.
-Keep secrets and local environment files out of Git. Document actual completed contributions
-for the course submission.
+## Documentation
+
+| Area | Document |
+| --- | --- |
+| Backend configuration and authentication API | [Server README](server/README.md) |
+| Client setup and Google sign-in | [Client README](client/README.md) |
+| Boards, activity and templates API | [Boards OpenAPI](docs/api/boards.openapi.yaml) |
+| Invitations, members, search and realtime API | [Membership OpenAPI](docs/api/invitations-members.openapi.yaml) |
+| Lists, statuses, cards, labels, comments and AI API | [Feature endpoints](docs/api/work-management.md) |
+| Sprint planning and reports | [Agile API and design](docs/agile.md) |
+| Database collections and relationships | [Unified schema](docs/schema/database.md) |
+| Board and activity schema details | [Boards schema](docs/schema/boards.md) |
+| Membership and invitation schema details | [Membership schema](docs/schema/invitations-members.md) |
+
+## Team contributions
+
+- [Ahmed Haggag](docs/contributions/ahmed.md)
+- [Hasan](docs/contributions/hasan.md)
+- [Sama](docs/contributions/sama.md)
+- [Toqa Yehia](docs/contributions/toqa.md)
+- [Hla](docs/contributions/hla.md)
+- [Malak Ahmed](docs/contributions/malak.md)
+
+Work is integrated through `develop` and a tested release is promoted to `main`.

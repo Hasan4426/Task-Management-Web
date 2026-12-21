@@ -12,6 +12,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 26.14.0
+      - key: NODE_ENV
+        value: production
       - key: SKIP_INSTALL_DEPS
         value: "true"
       - key: HOST
@@ -27,4 +29,8 @@ services:
       - key: SESSION_SECRET
         sync: false
       - key: GROQ_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
         sync: false

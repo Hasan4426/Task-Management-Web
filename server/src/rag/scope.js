@@ -3,7 +3,7 @@ import { List } from '../models/List.js'
 import { Status } from '../models/Status.js'
 import { ApiError } from '../errors.js'
 
-const CATEGORIES = ['todo', 'in_progress', 'done']
+const CATEGORIES = ['todo', 'inprogress', 'done']
 const MAX_SCOPE_IDS = 200
 
 function scopeError(message) {
@@ -40,10 +40,10 @@ export async function resolveScope(boardId, scope) {
     throw scopeError('Choose at least one item.')
   }
 
-  // categories: todo, in_progress, done
+  // categories: todo, inprogress, done
   if (scope.type === 'categories') {
     if (ids.some((id) => !CATEGORIES.includes(id))) {
-      throw scopeError('Choose todo, in_progress or done.')
+      throw scopeError('Choose todo, inprogress or done.')
     }
     const statuses = await Status.find({ category: { $in: ids } }).select('_id').lean()
     const statusIds = statuses.map((status) => status._id)

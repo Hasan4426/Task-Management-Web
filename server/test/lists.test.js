@@ -8,6 +8,8 @@ import { loadConfig } from '../src/config.js'
 import { connectDatabase } from '../src/database.js'
 import { registerRoutes } from '../src/routes.js'
 import { MAX_LISTS_PER_BOARD } from '../src/features/lists/lists.shared.js'
+import { resolveScope } from '../src/rag/scope.js'
+import { SYSTEM_PROMPT } from '../src/rag/prompt.js'
 
 const dbName = 'lists_test_' + randomBytes(12).toString('hex')
 const config = loadConfig({
@@ -168,6 +170,77 @@ test('outsiders cannot see or change lists; members can', async () => {
   await member.patch(`${path}/${created.id}`, { title: 'Renamed by member' }).expect(200)
   await member.delete(`${path}/${created.id}`).expect(204)
   assert.deepEqual((await outsider.get(`/api/boards`).expect(200)).body.boards, [])
+})
+
+test('board members see statuses assigned to that board while unassigned custom statuses stay private', async () => {
+  const owner = await newUser('Owner')
+  const member = await newUser('Member')
+  const outsider = await newUser('Outsider')
+  const board = await newBoard(owner)
+  const otherBoard = await newBoard(owner, 'Other board')
+  const base = `/api/boards/${board.id}`
+  const otherBase = `/api/boards/${otherBoard.id}`
+  for (const target of [base, otherBase]) {
+    const { body: { invitation } } = await owner.post(target + '/invitations', { email: member.email }).expect(201)
+    await member.post(`/api/invitations/${invitation.id}/accept`).expect(200)
+  }
+
+  const custom = async (user, name) =>
+    (await user.post(base + '/statuses', { name, category: 'inprogress' }).expect(201)).body.status
+  const shared = await custom(member, 'Peer review')
+  const memberPrivate = await custom(member, 'Private member status')
+  const ownerPrivate = await custom(owner, 'Private owner status')
+  const done = await newList(owner, board, 'Done', 'done')
+  const list = (await member.post(base + '/lists', { title: 'Review', statusId: shared.id }).expect(201)).body.list
+
+  const statuses = async (user, target = base) =>
+    (await user.get(target + '/statuses').expect(200)).body.statuses
+  const customIds = async (user, target) =>
+    (await statuses(user, target)).filter((status) => status.isCustom).map((status) => status.id).sort()
+
+  assert.deepEqual(await customIds(owner), [ownerPrivate.id, shared.id].sort())
+  assert.deepEqual(await customIds(member), [memberPrivate.id, shared.id].sort())
+  assert.deepEqual(await customIds(owner, otherBase), [ownerPrivate.id])
+  assert.deepEqual(await customIds(member, otherBase), [memberPrivate.id, shared.id].sort())
+  const visible = (await statuses(owner)).find((status) => status.id === shared.id)
+  assert.deepEqual(visible, shared)
+  errorCode(await outsider.get(base + '/statuses'), 404, 'BOARD_NOT_FOUND')
+  errorCode(await owner.post(base + '/lists', { title: 'Duplicate', statusId: shared.id }), 409, 'STATUS_ALREADY_ASSIGNED')
+  errorCode(await owner.post(base + '/lists', { title: 'Private', statusId: memberPrivate.id }), 400, 'INVALID_STATUS')
+  errorCode(await owner.post(otherBase + '/lists', { title: 'Foreign', statusId: shared.id }), 400, 'INVALID_STATUS')
+  errorCode(await owner.post(base + '/statuses', { name: 'peer review', category: 'inprogress' }), 409, 'STATUS_ALREADY_EXISTS')
+
+  // Workflow can reference a member's status once it has been shared via a list.
+  const transition = { name: 'Complete review', fromStatusIds: [shared.id], toStatusId: done.statusId }
+  await owner.patch(base + '/workflow', { workflowEnabled: true, transitions: [transition] }).expect(200)
+  const { body: { card } } = await member.post(base + '/cards', { title: 'Review card', listId: list.id }).expect(201)
+  const moved = await member.patch(base + '/cards/' + card.id, { statusId: done.statusId }).expect(200)
+  assert.equal(moved.body.card.listId, done.id)
+  errorCode(await owner.patch(base + '/workflow', {
+    workflowEnabled: true,
+    transitions: [{ ...transition, fromStatusIds: [memberPrivate.id] }],
+  }), 400, 'VALIDATION_ERROR')
+
+  await owner.delete(base + '/lists/' + list.id).expect(204)
+  assert.deepEqual(await customIds(owner), [ownerPrivate.id])
+  assert.deepEqual(await customIds(member), [memberPrivate.id, shared.id].sort())
+})
+
+test('RAG scope uses the stored inprogress category and stays within the board', async () => {
+  const owner = await newUser()
+  const board = await newBoard(owner)
+  const foreign = await newBoard(owner, 'Foreign board')
+  const todo = await newList(owner, board, 'Todo')
+  const progress = await newList(owner, board, 'Doing', 'inprogress')
+  const foreignProgress = await newList(owner, foreign, 'Foreign doing', 'inprogress')
+  await insertCards(board, todo, 1)
+  const progressCards = await insertCards(board, progress, 1)
+  await insertCards(foreign, foreignProgress, 1)
+
+  const scope = await resolveScope(new ObjectId(board.id), { type: 'categories', ids: ['inprogress'] })
+  assert.deepEqual(scope.listIds.map(String), [progress.id])
+  assert.deepEqual(scope.cardIds.map(String), progressCards.map(String))
+  assert.match(SYSTEM_PROMPT, /Category values are: todo, inprogress, done\./)
 })
 
 test('updates a list title and nothing else', async () => {

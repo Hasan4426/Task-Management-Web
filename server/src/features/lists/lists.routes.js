@@ -48,7 +48,18 @@ export function createListsRouter({ database, requireAuth }) {
     const statusId = new ObjectId(rawStatusId)
     const ownerId = new ObjectId(userId)
 
-    // Status must either be a built-in system status or belong to this user
+    // Board members can see statuses already used on this board, but each status
+    // can be assigned only once. Unassigned private statuses belong to the caller.
+    const alreadyAssigned = await List.exists({ boardId, statusId })
+
+    if (alreadyAssigned) {
+      throw new ApiError(
+        409,
+        'STATUS_ALREADY_ASSIGNED',
+        'This status is already assigned to another list on this board.'
+      )
+    }
+
     const status = await Status.findOne({
       _id: statusId,
       $or: [
@@ -62,17 +73,6 @@ export function createListsRouter({ database, requireAuth }) {
         400,
         'INVALID_STATUS',
         'This status does not exist or is not available to you.'
-      )
-    }
-
-    // A status can only be assigned to one list on the same board
-    const alreadyAssigned = await List.exists({ boardId, statusId })
-
-    if (alreadyAssigned) {
-      throw new ApiError(
-        409,
-        'STATUS_ALREADY_ASSIGNED',
-        'This status is already assigned to another list on this board.'
       )
     }
 

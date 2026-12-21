@@ -1,9 +1,18 @@
 import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import BoardLists from '../features/lists/BoardLists.jsx'
 import { CardsProvider } from '../features/cards/CardsContext.jsx'
+import BoardCardSearch from '../features/cards/BoardCardSearch.jsx'
+
+const realtime = { cards: null, lists: null }
+vi.mock('../api/realtime.js', () => ({
+  useRealtime: (handlers) => {
+    if (handlers['card:created']) realtime.cards = handlers
+    if (handlers['list:created']) realtime.lists = handlers
+  },
+}))
 
 const boardId = 'b'.repeat(24)
 const id = (letter) => letter.repeat(24)
@@ -24,10 +33,13 @@ const json = (status, data) => new Response(status === 204 ? null : JSON.stringi
 })
 const failure = (status, code, message, fields) => json(status, { error: { code, message, fields } })
 
-function fakeApi(initial, { cards: initialCards = [], firstListError } = {}) {
+function fakeApi(initial, { cards: initialCards = [], firstListError, assignees: initialAssignees = [], labels: initialLabels = [], createLabel, chat } = {}) {
   let lists = [...initial]
   let cards = [...initialCards]
   let listError = firstListError
+  let availableStatuses = statuses
+  let assignees = initialAssignees
+  let availableLabels = initialLabels
   const calls = []
   const boardPath = `/api/boards/${boardId}`
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
@@ -35,10 +47,13 @@ function fakeApi(initial, { cards: initialCards = [], firstListError } = {}) {
     const method = options.method ?? 'GET'
     const body = options.body ? JSON.parse(options.body) : undefined
     calls.push({ method, path: pathname + (searchParams.size ? `?${searchParams}` : ''), body, headers: options.headers, credentials: options.credentials })
-    if (method === 'GET' && pathname === `${boardPath}/statuses`) return json(200, { statuses })
+    if (method === 'GET' && pathname === `${boardPath}/statuses`) return json(200, { statuses: availableStatuses })
     if (method === 'GET' && pathname === `${boardPath}/cards`) return json(200, { cards })
-    if (method === 'GET' && pathname === `${boardPath}/cards/assignees`) return json(200, { assignees: [] })
-    if (method === 'GET' && pathname === `${boardPath}/cards/labels`) return json(200, { labels: [] })
+    if (method === 'GET' && pathname === `${boardPath}/cards/assignees`) return json(200, { assignees })
+    if (method === 'GET' && pathname === `${boardPath}/cards/labels`) return json(200, { labels: availableLabels })
+    if (method === 'POST' && pathname === `${boardPath}/cards/labels` && createLabel) return json(201, { label: createLabel(body.name) })
+    if (method === 'GET' && pathname.startsWith(`${boardPath}/cards/`) && pathname.endsWith('/comments')) return json(200, { comments: [] })
+    if (method === 'POST' && pathname === `${boardPath}/chat`) return json(200, chat)
     const match = pathname.match(new RegExp(`^${boardPath}/lists(?:/([a-f0-9]{24}))?$`))
     if (!match) return failure(404, 'NOT_FOUND', 'Not found')
     const listId = match[1]
@@ -80,13 +95,20 @@ function fakeApi(initial, { cards: initialCards = [], firstListError } = {}) {
     }
     return failure(405, 'METHOD', 'nope')
   }))
-  return { calls, mutations: () => calls.filter((call) => call.method !== 'GET') }
+  return {
+    calls,
+    mutations: () => calls.filter((call) => call.method !== 'GET'),
+    setAssignees: (next) => { assignees = next },
+    setStatuses: (next) => { availableStatuses = next },
+    setLabels: (next) => { availableLabels = next },
+  }
 }
 
 const threeLists = () => [makeList('1', 'To Do', 0), makeList('2', 'In Progress', 1), makeList('3', 'Done', 2)]
 const renderLists = (props) => ({
   browser: userEvent.setup(),
   ...render(<CardsProvider boardId={boardId}>
+    <BoardCardSearch />
     <div className="board-canvas"><BoardLists boardId={boardId} {...props} /></div>
   </CardsProvider>),
 })
@@ -238,6 +260,123 @@ describe('board lists', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Create another list to move them to first')
     expect(api.mutations()).toMatchObject([{ method: 'DELETE', path: `/api/boards/${boardId}/lists/${id('1')}` }])
     expect(screen.getByRole('heading', { name: 'Only' })).toBeVisible()
+  })
+
+  it('traps keyboard focus in card details and closes on Escape, restoring focus', async () => {
+    fakeApi(threeLists(), { cards: [makeCard('First task', '1')] })
+    const { browser } = renderLists()
+    const cardButton = await screen.findByRole('button', { name: 'First task' })
+    await browser.click(cardButton)
+    const dialog = screen.getByRole('dialog', { name: 'TASK-1 details' })
+    expect(within(dialog).getAllByText('TASK-1')).toHaveLength(1)
+    expect(within(dialog).getByDisplayValue('First task')).toBeVisible()
+    const close = within(dialog).getByRole('button', { name: 'Close card details' })
+    expect(close).toHaveFocus()
+    await browser.tab({ shift: true })
+    expect(within(dialog).getByPlaceholderText('New label name')).toHaveFocus()
+    await browser.tab()
+    expect(close).toHaveFocus()
+    cardButton.focus()
+    await browser.tab()
+    expect(close).toHaveFocus()
+    await browser.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(cardButton).toHaveFocus()
+  })
+
+  it('opens a Buddy citation even if the card is hidden by search and keeps the chat open', async () => {
+    const card = makeCard('Cited task', '1')
+    fakeApi(threeLists(), { cards: [card], chat: { answer: 'Try TASK-1.', sources: [card, { id: 'missing', key: 'TASK-9' }] } })
+    const { browser } = renderLists({ chatOpen: true, boardName: 'Team plan' })
+    await screen.findByRole('button', { name: 'Cited task' })
+    await browser.type(screen.getByRole('searchbox', { name: 'Search cards in this board' }), 'another task')
+    expect(screen.queryByRole('button', { name: 'Cited task' })).not.toBeInTheDocument()
+    await browser.click(screen.getByRole('button', { name: 'Give me a summary of the board' }))
+    await browser.click(await screen.findByRole('button', { name: 'TASK-1' }))
+    expect(within(screen.getByRole('dialog', { name: 'TASK-1 details' })).getByDisplayValue('Cited task')).toBeVisible()
+    await browser.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'TASK-1' })).toHaveFocus()
+    await browser.click(screen.getByRole('button', { name: 'TASK-9' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This card is no longer available')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('bounds previous Buddy answers to the server history limit', async () => {
+    const api = fakeApi(threeLists(), { chat: { answer: 'x'.repeat(2300), sources: [] } })
+    const { browser } = renderLists({ chatOpen: true, boardName: 'Team plan' })
+    await browser.click(screen.getByRole('button', { name: 'Give me a summary of the board' }))
+    await browser.click(await screen.findByTitle('Click to show the full answer'))
+    const input = screen.getByPlaceholderText('Ask Buddy a question...')
+    await browser.type(input, 'Follow-up{Enter}')
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.path.endsWith('/chat'))).toHaveLength(2))
+    const followUp = api.calls.filter((call) => call.path.endsWith('/chat'))[1]
+    expect(followUp.body.history).toEqual([
+      { role: 'user', text: 'Give me a summary of the board' },
+      { role: 'assistant', text: 'x'.repeat(2000) },
+    ])
+  })
+
+  it('refreshes the available assignees when board membership changes', async () => {
+    const original = { id: 'member1', name: 'Original Member' }
+    const added = { id: 'member2', name: 'New Member' }
+    const api = fakeApi(threeLists(), { cards: [makeCard('First task', '1')], assignees: [original] })
+    const { browser } = renderLists()
+    await browser.click(await screen.findByRole('button', { name: 'First task' }))
+    const dialog = screen.getByRole('dialog')
+    await browser.click(within(dialog).getByRole('button', { name: /Unassigned/ }))
+    expect(await within(dialog).findByText(original.name)).toBeVisible()
+    api.setAssignees([added])
+    act(() => realtime.cards['members:changed']({ boardId }))
+    expect(await within(dialog).findByText(added.name)).toBeVisible()
+    expect(within(dialog).queryByText(original.name)).not.toBeInTheDocument()
+  })
+
+  it('deduplicates a label creation event and REST reply, and refreshes labels on reconnect', async () => {
+    const localLabel = { id: 'label1', name: 'Local label', color: '#64B5F6' }
+    const remoteLabel = { id: 'label2', name: 'Remote label', color: '#E57373' }
+    const missedLabel = { id: 'label3', name: 'Missed label', color: '#81C784' }
+    const api = fakeApi(threeLists(), {
+      cards: [makeCard('First task', '1')],
+      createLabel: () => {
+        realtime.cards['label:created']({ label: localLabel })
+        return localLabel
+      },
+    })
+    const { browser } = renderLists()
+    await browser.click(await screen.findByRole('button', { name: 'First task' }))
+    const dialog = screen.getByRole('dialog')
+    const nameInput = within(dialog).getByPlaceholderText('New label name')
+    await browser.type(nameInput, localLabel.name)
+    await browser.click(within(dialog).getByRole('button', { name: 'Add', exact: true }))
+    await within(dialog).findByRole('button', { name: localLabel.name })
+    expect(within(dialog).getAllByRole('button', { name: localLabel.name })).toHaveLength(1)
+
+    act(() => realtime.cards['label:created']({ label: remoteLabel }))
+    expect(await within(dialog).findByRole('button', { name: remoteLabel.name })).toBeVisible()
+    api.setLabels([localLabel, remoteLabel, missedLabel])
+    await act(() => realtime.cards.onReconnect())
+    expect(await within(dialog).findByRole('button', { name: missedLabel.name })).toBeVisible()
+    expect(within(dialog).getAllByRole('button', { name: localLabel.name })).toHaveLength(1)
+  })
+
+  it('refreshes a shared custom status when another member creates and deletes its list', async () => {
+    const custom = { id: statusId('4'), name: 'Review', category: 'inprogress', isCustom: true }
+    const api = fakeApi(threeLists(), { cards: [makeCard('First task', '1')] })
+    const { browser } = renderLists()
+    await screen.findByRole('button', { name: 'First task' })
+    api.setStatuses([...statuses, custom])
+    act(() => realtime.lists['list:created'](makeList('4', 'Review list', 3)))
+    await screen.findByRole('heading', { name: 'Review list' })
+    await browser.click(screen.getByRole('button', { name: 'First task' }))
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('option', { name: 'Review' })).toBeVisible()
+    await browser.keyboard('{Escape}')
+    api.setStatuses(statuses)
+    act(() => realtime.lists['list:deleted']({ listId: id('4') }))
+    await browser.click(screen.getByRole('button', { name: '+ Add another list' }))
+    await browser.type(screen.getByLabelText('Column status'), 'Review')
+    expect(await screen.findByRole('button', { name: '+ Create "Review"' })).toBeVisible()
   })
 
   it('renders cards in their assigned lists', async () => {

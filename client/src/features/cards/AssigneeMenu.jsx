@@ -12,7 +12,6 @@ export default function AssigneeMenu({card}){//for prop
    const next = assignedIds.includes(userId) ? assignedIds.filter((id) => id !== userId):[...assignedIds, userId]                     // add
    changeCard(card.id, { assigneeId: next }) 
     }
-    console.log(members)
 
     const initials = (name) =>
   name.trim().split(/\s+/)       // "Sara Ali" -> ["Sara", "Ali"]
@@ -21,7 +20,6 @@ export default function AssigneeMenu({card}){//for prop
     .join('')                    // "SA"
     .toUpperCase()
 //make every member into a button 
-console.log(members[0])
     return (<div className="tm-assignee">
         <button type="button" className="tm-assignee__button" onClick={()=>setopen(!open)}>
          <span className="tm-assignee__value">

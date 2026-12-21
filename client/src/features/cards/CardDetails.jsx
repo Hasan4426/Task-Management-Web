@@ -2,20 +2,50 @@ import Estimate from '../agile/Estimate.jsx'
 import { useCards } from './CardsContext.jsx'
 import CardComments from './CardComments.jsx'
 import AssigneeMenu from './AssigneeMenu.jsx'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { CARD_TYPES} from './TypeIcon.jsx'
 import TypeIcon from './TypeIcon.jsx'
 
 
 export default function CardDetails({ card, statuses = [], onClose }) {
-  const status = statuses.find((s) => s.id === card.statusId)
-  const { changeCard, labels, addLabel } = useCards()
+  const { changeCard, labels, addLabel, error, clearError } = useCards()
   const [title, setTitle] = useState(card.title)
   const [description, setDescription] = useState(card.description || '')
   const [labelName, setLabelName] = useState('')
-  if (card.dueDate< card.created ){
+  const [labelError, setLabelError] = useState('')
+  const closeButton = useRef(null)
+  const dialog = useRef(null)
 
-  }
+  useEffect(() => {
+    const previousFocus = document.activeElement
+    closeButton.current?.focus()
+    const handleKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      const tabbable = [...dialog.current.querySelectorAll('*')].filter((element) =>
+        element.tabIndex >= 0 && !element.matches(':disabled, input[type="hidden"]') && !element.closest('[hidden]')
+      )
+      const first = tabbable[0]
+      const last = tabbable[tabbable.length - 1]
+      const active = document.activeElement
+      if (!tabbable.includes(active) || (event.shiftKey ? active === first : active === last)) {
+        event.preventDefault()
+        const next = event.shiftKey ? last : first
+        next?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      window.removeEventListener('keydown', handleKey)
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
+  }, [onClose])
 
   function save() {
   if (!title.trim()) 
@@ -42,18 +72,25 @@ export default function CardDetails({ card, statuses = [], onClose }) {
  async function handleCreateLabel() {
   if (!labelName.trim()) return
 
-  await addLabel(labelName.trim())
-  setLabelName('')
+  try {
+    await addLabel(labelName.trim())
+    setLabelName('')
+    setLabelError('')
+  } catch (failure) {
+    setLabelError(failure.message)
+  }
  }
 
-  return (
+  return createPortal(
     <div className="tm-modal" onClick={onClose}>
-      <div className="tm-modal__box" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialog} className="tm-modal__box" role="dialog" aria-modal="true" aria-label={`${card.key} details`} onClick={(e) => e.stopPropagation()}>
 
         <div className="tm-modal__header">
-          <span>{card.key}</span>   <span><TypeIcon type={card.type} /> {card.key}</span>
-          <button type="button" onClick={onClose}>✕</button>
+          <span><TypeIcon type={card.type} /> {card.key}</span>
+          <button ref={closeButton} type="button" aria-label="Close card details" onClick={onClose}>✕</button>
         </div>
+
+        {error && <p className="form-error tm-modal__error" role="alert">{error} <button type="button" className="link-button" onClick={clearError}>Dismiss</button></p>}
 
         <div className="tm-modal__body">
           <div className="tm-modal__main">
@@ -136,18 +173,20 @@ export default function CardDetails({ card, statuses = [], onClose }) {
                     type="text"
                     placeholder="New label name"
                     value={labelName}
-                   onChange={(e) => setLabelName(e.target.value)}
+                   onChange={(e) => { setLabelName(e.target.value); setLabelError('') }}
                     />
 
             <button type="button" onClick={handleCreateLabel} disabled={!labelName.trim()}>
                  Add
              </button>
                 </div>
+                {labelError && <p className="form-error" role="alert">{labelError}</p>}
             </div>
           </div>
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

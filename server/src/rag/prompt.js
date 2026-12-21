@@ -28,11 +28,11 @@ Lists and cards are different things, and each has its own status category:
 - "LISTS GROUPED BY THEIR OWN STATUS CATEGORY" and "LIST DETAILS" describe lists.
   Use them for questions about lists, for example "which lists are in progress?".
 - The CARDS section and "CARD STATISTICS" describe cards.
-  A card's category is the one written after its status, for example "(in_progress)".
+  A card's category is the one written after its status, for example "(inprogress)".
 - "EMPTY LISTS" gives the lists without cards.
 Never guess a list's category from the cards inside it.
 
-Category values are: todo, in_progress, done.
+Category values are: todo, inprogress, done.
 
 Today's date is given in the message. A card is overdue when its due date is
 before today and its status category is not done.

@@ -77,6 +77,13 @@
 
 .tm-card__title {
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
@@ -268,7 +275,7 @@
 .tm-modal {
   position: fixed;
   inset: 0;                         /* covers the whole screen */
-  z-index: 100;
+  z-index: 1101;
   display: grid;
   place-items: center;              /* centres the box */
   background: rgba(0, 0, 0, 0.5);   /* the darkened background */
@@ -297,15 +304,18 @@
   cursor: pointer;
 }
 
+.tm-modal__error { margin: 12px 24px 0; }
+
 .tm-modal__body {
   display: grid;
-  grid-template-columns: 1fr 280px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   gap: 24px;
   padding: 24px;
 }
 
 .tm-modal__main,
 .tm-modal__side {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -332,6 +342,11 @@
 .tm-modal__main input { font-size: 22px; font-weight: 700; }
 .tm-modal textarea { min-height: 150px; resize: vertical; }
 .tm-modal__main button { align-self: flex-start; }
+
+@media (max-width: 640px) {
+  .tm-modal__body { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+  .tm-modal__header { padding: 12px 16px; }
+}
 
 .tm-comments {
   display: flex;

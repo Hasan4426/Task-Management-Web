@@ -1,7 +1,8 @@
 # Frontend
 
-React frontend for authentication, account profiles, boards and invitations using
-the Express and MongoDB backend.
+React/Vite frontend for accounts, shared boards, lists, workflow, cards, labels,
+comments, search, live updates, Buddy, and Agile reporting using the Express and
+MongoDB backend.
 
 ## Run locally
 
@@ -17,7 +18,8 @@ npm run dev
 Open `http://localhost:5173`. The API defaults to `http://localhost:3000`.
 The dev server requires port 5173 rather than silently choosing another origin.
 To override the API address, copy `.env.example` to `.env` and change
-`VITE_API_BASE_URL` (empty means a same-origin `/api` reverse proxy).
+`VITE_API_BASE_URL` (empty means a same-origin API, such as the deployed Express
+server or a configured local reverse proxy).
 The backend's `ALLOWED_ORIGINS` must include the frontend's exact origin.
 Use `localhost` consistently for local frontend and API URLs.
 
@@ -88,7 +90,7 @@ does not reveal the account. Confirm browser storage contains no passwords or to
 Create a board, invite a different registered account and verify that accepting the
 invitation grants access to the board.
 
-## Initial authentication verification
+## Historical initial authentication verification
 
 Verified with Node.js 26.13.1: all 10 frontend tests and the production build passed.
 The 14 existing backend integration tests passed against an isolated MongoDB 8.2.6.

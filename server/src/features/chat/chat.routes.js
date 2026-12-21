@@ -1,7 +1,7 @@
 import { json, Router } from 'express'
 import { ApiError, logFailure } from '../../errors.js'
 import { requireBoardMember } from '../../middleware/boardAccess.js'
-import { readJson, requireJson } from '../../middleware/json.js'
+import { requireJson } from '../../middleware/json.js'
 import { SummaryProviderError } from '../ai/groq.provider.js'
 import { createSummaryQuota } from '../ai/summary.quota.js'
 import { resolveScope } from '../../rag/scope.js'
@@ -68,26 +68,6 @@ export function createChatRouter({
     windowMs: limits.rateWindowMs ?? 15 * 60 * 1000,
   })
 
-  // 1. SEARCH (test route: shows what retrieval finds, no LLM)
-  router.post('/search', member, requireJson, readJson, async (req, res) => {
-    const boardId = req.board._id
-    const question = readQuestion(req.body)
-
-    const { cardIds } = await resolveScope(boardId, WHOLE_BOARD)
-
-    const found = await findRelevantChunks(boardId, cardIds, question)
-
-    res.json({
-      cardsInScope: cardIds.length,
-      results: found.map((item) => ({
-        score: Number(item.vectorScore.toFixed(3)),
-        exactKeyMatch: item.exactKeyMatch,
-        text: item.chunk.text,
-      })),
-    })
-  })
-
-  // 2. CHAT
   router.post('/', member, requireJson, readChatJson, async (req, res) => {
     if (!provider) {
       throw new ApiError(503, 'AI_UNAVAILABLE', 'The assistant is not configured right now.')

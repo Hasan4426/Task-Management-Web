@@ -1,6 +1,6 @@
 # Backend
 
-Node.js 26 LTS + Express + MongoDB. Provides authentication, profile editing, boards, membership and invitations.
+Node.js 26, Express, Socket.IO and MongoDB. Provides authentication, profiles, boards, membership, lists, workflow, cards, comments, AI assistance and Agile reports.
 
 ## Source layout
 
@@ -19,7 +19,13 @@ src/
       summary.prompt.js          Fixed system prompt and JSON comment serialization
       summary.quota.js           In-memory per-user rate limit and in-flight lock
     boards/           Board, member and invitation routes
-    cards/            Card and comment routes
+    cards/            Card, label, assignee and comment routes
+    lists/            List creation, ordering, limits and deletion
+    statuses/         System and custom statuses
+    chat/             Buddy board assistant routes
+    agile/            Sprint planning, history and reporting
+  models/             Mongoose domain models
+  rag/                Card embeddings, indexing, retrieval and prompts
   middleware/
     auth.js           Current-user authentication middleware
     boardAccess.js    Board membership and ownership checks
@@ -28,10 +34,11 @@ src/
   database.js         Shared MongoDB client and indexes
   errors.js           Shared API errors and redacted logging
   index.js            HTTP startup and graceful shutdown
-  routes.js           Mounts board, member and invitation routes
+  routes.js           Mounts the board-scoped feature routers
 test/
   auth.test.js        Authentication and profile integration tests
   boards.test.js      Board, membership and invitation integration tests
+  ...                 Lists, realtime, summaries, Agile and feature tests
 scripts/
   setup-env.js        Private local environment generation
 ```
@@ -50,16 +57,11 @@ npm run setup:env
 npm run dev
 ```
 
-`setup:env` creates a private `.env` with a random session secret. It never overwrites an existing file. `.env` is ignored by Git. The local environment is already prepared on Ahmed's laptop; other teammates should run these commands on their own machines.
+`setup:env` creates a private `.env` with a random session secret. It never overwrites an existing file. `.env` is ignored by Git. Run these commands on your own machine.
 
-MongoDB must be running first. On Ahmed's laptop it is managed by a user service:
-
-```bash
-systemctl --user status webdev-mongodb.service
-systemctl --user start webdev-mongodb.service
-```
-
-Other machines can use their own MongoDB service or configured MongoDB URI. Do not assume Ahmed's user-service name exists elsewhere.
+Start a local MongoDB service or configure an accessible development MongoDB URI.
+Sprint planning requires MongoDB transactions, supported by Atlas or a local
+replica set. A standalone MongoDB server supports ordinary board work.
 
 The server listens at `http://127.0.0.1:3000`. A frontend at `http://localhost:5173` should call `http://localhost:3000` consistently and include credentials. Check readiness at `/api/health`. Use `npm start` to run without automatic restart; Ctrl+C closes the server and MongoDB connection.
 
@@ -104,7 +106,7 @@ Auth responses include `googleLinked: true` for linked users and `hasPassword: f
 
 Browser requests must use `credentials: 'include'`; mutations must include
 `X-Requested-With: XMLHttpRequest`. Registration, login and profile updates also require `Content-Type: application/json`.
-The general body limit is 8 KiB. The photo route has a separate limit for its base64-encoded image. Session cookies are HttpOnly; do not store tokens in browser storage.
+The general body limit is 8 KiB. The photo route has a separate limit for its base64-encoded image; Buddy chat accepts up to 80 KiB of JSON. Session cookies are HttpOnly; do not store tokens in browser storage.
 Sessions last up to seven days from authentication, and logout affects only the current session.
 
 Per IP, each 15-minute window allows 5 registration attempts, 10 login attempts, 10 password-change attempts, and 20 photo-update attempts.
@@ -122,6 +124,10 @@ Owners invite by email address under `/api/boards/:boardId/invitations`. Invitee
 view and respond to invitations under `/api/invitations`. The recipient's signed-in
 email identifies which invitations they can act on.
 
+Further contracts are in the [boards API](../docs/api/boards.openapi.yaml),
+[membership API](../docs/api/invitations-members.openapi.yaml),
+[work management API](../docs/api/work-management.md), and [Agile documentation](../docs/agile.md).
+
 ## AI comment summaries
 
 | Method | Endpoint | Input | Success |
@@ -132,10 +138,26 @@ Requires an authenticated board member (`X-Requested-With: XMLHttpRequest` and s
 
 - **Empty thread:** returns 200 `{"summary": null, "truncated": false}` without calling the AI provider or consuming quota.
 - **Long thread:** keeps the newest comments within budget, sends them oldest-first, and returns `"truncated": true`.
-- **Disabled / missing key:** when `AI_SUMMARY_API_KEY` is blank, the endpoint returns 503 `AI_SUMMARY_UNAVAILABLE`; all other board, card, and comment features remain unaffected.
+- **Disabled / missing key:** when both `AI_SUMMARY_API_KEY` and `GROQ_API_KEY` are blank, a nonempty-thread request returns 503 `AI_SUMMARY_UNAVAILABLE`; all other board, card, and comment features remain unaffected.
 - **Access errors:** unauthenticated requests return 401 `UNAUTHENTICATED`; outsiders, removed members, cross-board cards, or malformed IDs return 404 (`BOARD_NOT_FOUND` or `CARD_NOT_FOUND`).
 - **Limits & failures:** defaults to 5 provider-backed requests per user per 15 minutes and one in-flight generation per user (429 `RATE_LIMITED` or `SUMMARY_IN_PROGRESS` with `Retry-After`). Provider timeouts return 504 `AI_SUMMARY_TIMEOUT`; upstream overload returns 503 `AI_SUMMARY_BUSY`; other upstream/empty-output failures return 502 `AI_SUMMARY_FAILED`.
 - **Outbound data:** only comment author display names, ISO timestamps, and comment text are sent to Groq (`https://api.groq.com/openai/v1/chat/completions`). Emails, session data, internal IDs, and other cards/boards are never sent.
+
+## Buddy board assistant
+
+The board assistant accepts questions and limited conversational history at
+`POST /api/boards/:boardId/chat`. See the [Buddy API contract](../docs/api/work-management.md#buddy-board-assistant).
+
+Buddy uses the local Xenova/all-MiniLM-L6-v2 embedding model to rank card
+chunks, obtains current board details from MongoDB, and sends relevant context
+to the configured Groq model. The embedding model loads lazily and may need to
+download on first use. On a small instance, monitor memory and startup latency
+during initial indexing and chat.
+
+Card creation and editing trigger background indexing. To index existing cards,
+run `npm run index:cards` from this directory against your selected development
+or test database. The indexer writes card chunks to MongoDB and removes orphaned
+chunks. Use the configured production database only for deliberate maintenance.
 
 ## Configuration
 
@@ -156,12 +178,18 @@ Environment variables override `.env` values. The example file contains developm
 | `SERVE_CLIENT` | `false`; set `true` to serve the compiled React frontend |
 | `GOOGLE_CLIENT_ID` | Optional Google OAuth web client ID. Enables Google sign-in and profile linking. |
 | `AI_SUMMARY_PROVIDER` | `groq` (default). |
-| `AI_SUMMARY_API_KEY` | Optional server-side Groq API key. Leave blank to disable AI summaries without affecting startup. Never prefix with `VITE_`. |
+| `GROQ_API_KEY` | Optional server-side Groq API key used by both Buddy and summaries. Never prefix with `VITE_`. |
+| `AI_SUMMARY_API_KEY` | Optional override for summaries and fallback for Buddy. If both keys are empty, AI features are disabled without affecting startup. |
 | `AI_SUMMARY_MODEL` | `openai/gpt-oss-20b` (default); any valid Groq chat model identifier. |
 | `AI_SUMMARY_TIMEOUT_MS` | `15000` (default), integer 1000–60000 ms. |
 | `AI_SUMMARY_MAX_OUTPUT_TOKENS` | `400` (default), integer 50–2000 tokens. |
 | `AI_SUMMARY_RATE_LIMIT` | `5` (default), integer 1–1000 provider-backed requests per user per window. |
 | `AI_SUMMARY_RATE_WINDOW_MINUTES` | `15` (default), integer 1–1440 minutes. |
+| `AI_CHAT_MODEL` | Defaults to the configured summary model. |
+| `AI_CHAT_TIMEOUT_MS` | 60000 (default), integer 1000–120000 ms. |
+| `AI_CHAT_MAX_OUTPUT_TOKENS` | 800 (default), integer 50–4000 tokens. |
+| `AI_CHAT_RATE_LIMIT` | 20 (default), integer 1–1000 requests per user per window. |
+| `AI_CHAT_RATE_WINDOW_MINUTES` | 15 (default), integer 1–1440 minutes. |
 
 Keep the signing secret stable across restarts so existing sessions continue working. Changing it invalidates existing cookies. Configuration validates the format, but cannot prove randomness. Keep secrets outside Git and never paste them into chat.
 
@@ -172,13 +200,15 @@ npm test
 npm audit --audit-level=low
 ```
 
-The suites use separate randomly named `auth_test_qa_...` and `boards_test_...` databases and drop them afterward. They require real MongoDB and loopback networking. To use another **dedicated test deployment**, set `TEST_MONGODB_URI`:
+The suites use separate randomly named test databases and drop them afterward. They require real MongoDB and loopback networking. To use another **dedicated test deployment**, set `TEST_MONGODB_URI`:
 
 ```bash
 TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test
 ```
 
-Do not point tests at production. Tests cover authentication, profile persistence, board access, memberships, invitations and API protections.
+Do not point tests at production. Tests cover authentication, profile persistence, board access, invitations,
+list/card operations, realtime, AI route contracts, and API protections. Use a
+replica set to exercise the sprint transaction test; it skips on standalone MongoDB.
 
 ## Add a protected feature route
 
@@ -214,4 +244,4 @@ around it. Set `SERVE_CLIENT=true` to serve the compiled React frontend from the
 same origin. See the [deployment instructions](../README.md#deployment) for Atlas
 and the Render configuration.
 
-Social sign-in, email verification, password recovery and two-factor authentication are outside this version's scope.
+Email verification, password recovery and two-factor authentication are outside this version's scope.

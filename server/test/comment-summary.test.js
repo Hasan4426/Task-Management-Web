@@ -512,6 +512,7 @@ test('Buddy chat accepts maximum valid history while retaining a bounded request
   assert.ok(Buffer.byteLength(JSON.stringify(body)) > 32 * 1024)
   const response = await owner.post(path, body, target).expect(200)
   assert.deepEqual(response.body, { answer: 'There are no cards in the selected scope.', sources: [] })
+  errorCode(await owner.post(path + '/search', { question: 'Hello' }, target), 404, 'NOT_FOUND')
 
   const tooManyMessages = Array.from({ length: 7 }, () => ({ role: 'user', text: 'Hello' }))
   errorCode(await owner.post(path, { question: 'Hello', history: tooManyMessages }, target), 400, 'VALIDATION_ERROR')

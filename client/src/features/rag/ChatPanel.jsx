@@ -35,13 +35,12 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
   const [question, setQuestion] = useState('')
   const [loading, setLoading] = useState(false)
   const [typingId, setTypingId] = useState(null) // the answer that is being typed now
+  const [sourceError, setSourceError] = useState('')
 
   const bottomRef = useRef(null)
 
   function scrollToBottom() {
-    if (bottomRef.current) {
-      bottomRef.current.scrollIntoView({ block: 'end' })
-    }
+    bottomRef.current?.scrollIntoView?.({ block: 'end' })
   }
 
   // scroll when a message is added or the "thinking" bubble appears
@@ -62,12 +61,13 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
     const history = messages
       .filter((m) => !m.isError)
       .slice(-6)
-      .map((m) => ({ role: m.role, text: m.text }))
+      .map((m) => ({ role: m.role, text: m.text.slice(0, 2000) }))
 
     setMessages([...messages, { id: Date.now(), role: 'user', text: text }])
     setQuestion('')
     setLoading(true)
     setTypingId(null)
+    setSourceError('')
 
     try {
       const data = await apiRequest(`/api/boards/${boardId}/chat`, {
@@ -85,7 +85,6 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
       ])
       setTypingId(id) // start the typewriter effect
     } catch (err) {
-      console.log('Error:', err)
       setMessages((old) => [
         ...old,
         { id: Date.now() + 1, role: 'assistant', text: err.message, isError: true },
@@ -98,6 +97,11 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
   function handleClear() {
     setMessages([])
     setTypingId(null)
+    setSourceError('')
+  }
+
+  function openSource(sourceId) {
+    setSourceError(onOpenCard?.(sourceId) ? '' : 'This card is no longer available on this board.')
   }
 
   return (
@@ -167,8 +171,9 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
                 <div className="chat-sources">
                   {message.sources.map((source) => (
                     <button
+                      type="button"
                       key={source.id}
-                      onClick={() => onOpenCard && onOpenCard(source.id)}
+                      onClick={() => openSource(source.id)}
                     >
                       {source.key || source.title}
                     </button>
@@ -187,6 +192,7 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
           </div>
         )}
 
+        {sourceError && <p className="form-error" role="alert">{sourceError}</p>}
         <div ref={bottomRef} />
       </div>
 
@@ -197,6 +203,7 @@ function ChatPanel({ boardId, boardName, onClose, onOpenCard }) {
           onKeyDown={(e) => {
             if (e.key === 'Enter') sendQuestion(question)
           }}
+          maxLength={500}
           placeholder="Ask Buddy a question..."
         />
         <button
